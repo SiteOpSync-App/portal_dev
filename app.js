@@ -301,7 +301,7 @@ function appReload() {
 
 function buildNav() {
     const dual = userRole === "Contractor/QA", con = userRole === "Contractor" || dual, qa = userRole === "QA" || dual, items = [];
-    if (con && features.attendance) items.push(["scanner", iconSvg("attendance"), "Attendance", "openAttendance()"]);
+    if (con && features.attendance) items.push(["scanner", iconSvg("attendance"), "Attend", "openAttendance()"]);
     if (qa && features.qa) items.push(["qa", iconSvg("qa"), "QA", "openQa()"]);
     if (features.progress) items.push(["progress", iconSvg("progress"), "Progress", "openProgress()"]);
     if (features.diary) items.push(["diary", iconSvg("diary"), "Diary", "openDiary()"]);
@@ -472,9 +472,11 @@ function processScanAttempt(siteId) {
     }
 }
 
-async function sendLog(siteId, lat, lng) {
+async function sendLog(siteId, lat, lng, noQrOverride) {
     showStatus("Logging attendance...", "info");
     const queueId = uid(), scanTime = Date.now(), action = currentAction;
+    const noQrEl = document.getElementById("no-qr-mode");
+    const noQr = typeof noQrOverride === "boolean" ? noQrOverride : !!(noQrEl && noQrEl.checked);
 
     try {
         const result = await callBackend({
@@ -484,6 +486,7 @@ async function sendLog(siteId, lat, lng) {
             action: action,
             latitude: lat,
             longitude: lng,
+            noQr: noQr,
             queueId: queueId
         });
 
@@ -496,14 +499,14 @@ async function sendLog(siteId, lat, lng) {
         } else if (result.status === "ALREADY_CHECKED_IN") {
             // Ask before doing anything; nothing has been logged yet
             handlingScan = false;
-            pendingScan = { siteId: siteId, lat: lat, lng: lng };
+            pendingScan = { siteId: siteId, lat: lat, lng: lng, noQr: noQr };
             startIdleTimer();
             showStatus("You're already checked in here. Did you mean to check out?", "info");
             document.getElementById("confirm-box").classList.remove("hidden");
         } else if (result.status === "NO_CHECK_IN") {
             // Ask before doing anything; nothing has been logged yet
             handlingScan = false;
-            pendingScan = { siteId: siteId, lat: lat, lng: lng };
+            pendingScan = { siteId: siteId, lat: lat, lng: lng, noQr: noQr };
             startIdleTimer();
             showStatus("You're not checked in at this site. Did you mean to check in?", "info");
             document.getElementById("nocheckin-box").classList.remove("hidden");
@@ -519,7 +522,7 @@ async function sendLog(siteId, lat, lng) {
         }
     } catch (err) {
         // No signal: keep the scan on the phone (with the time and GPS position) and send it later
-        enqueue({ queueId: queueId, pin: enteredPin, siteId: siteId, action: action, latitude: lat, longitude: lng, clientTime: scanTime });
+        enqueue({ queueId: queueId, pin: enteredPin, siteId: siteId, action: action, latitude: lat, longitude: lng, noQr: noQr, clientTime: scanTime });
         setLocalCi(action === "Check-In", siteId);
         clearTimeout(idleTimer);
         showStatus(`No signal. Your ${action} is saved on this phone but is NOT recorded yet. It will send by itself once you have signal. Keep this page open if you can, or open it again later.`, "info");
@@ -541,7 +544,7 @@ function confirmCheckout() {
     if (!pendingScan) return;
     handlingScan = true;
     setAction("Check-Out");
-    sendLog(pendingScan.siteId, pendingScan.lat, pendingScan.lng);
+    sendLog(pendingScan.siteId, pendingScan.lat, pendingScan.lng, !!pendingScan.noQr);
 }
 
 function declineCheckout() {
@@ -558,7 +561,7 @@ function confirmCheckIn() {
     if (!pendingScan) return;
     handlingScan = true;
     setAction("Check-In");
-    sendLog(pendingScan.siteId, pendingScan.lat, pendingScan.lng);
+    sendLog(pendingScan.siteId, pendingScan.lat, pendingScan.lng, !!pendingScan.noQr);
 }
 
 function declineCheckIn() {
@@ -608,6 +611,7 @@ async function submitManualCheckout() {
             action: "Check-Out",
             latitude: pendingScan.lat,
             longitude: pendingScan.lng,
+            noQr: !!pendingScan.noQr,
             manual: true,
             comment: comment
         });
