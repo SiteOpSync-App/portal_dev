@@ -330,21 +330,76 @@ function openMenu() {
     startIdleTimer();
 }
 
+function populateNoQrSites() {
+    const sel = document.getElementById("noqr-site");
+    if (!sel) return;
+    sel.innerHTML = '<option value="">Choose a site...</option>' +
+        (userSites || []).map((s) => `<option value="${escHtml(s.id)}">${escHtml(s.name)}</option>`).join("");
+    if (wasCheckedIn && checkedInSiteId) sel.value = checkedInSiteId;
+}
+
+function updateNoQrButtonLabel() {
+    const btn = document.getElementById("noqr-submit-btn");
+    if (btn) btn.innerText = currentAction === "Check-Out" ? "CHECK OUT OF SELECTED SITE" : "CHECK IN AT SELECTED SITE";
+}
+
+function toggleNoQrMode(enabled) {
+    startIdleTimer();
+    handlingScan = false;
+    const scanWrap = document.getElementById("qr-scan-wrap");
+    const noQrBox = document.getElementById("noqr-box");
+    document.getElementById("status-card").classList.add("hidden");
+    document.getElementById("retry-btn").classList.add("hidden");
+
+    if (enabled) {
+        try { if (html5QrCode) html5QrCode.stop().catch(() => {}); } catch (err) {}
+        populateNoQrSites();
+        updateNoQrButtonLabel();
+        if (scanWrap) scanWrap.classList.add("hidden");
+        if (noQrBox) noQrBox.classList.remove("hidden");
+    } else {
+        if (noQrBox) noQrBox.classList.add("hidden");
+        if (scanWrap) scanWrap.classList.remove("hidden");
+        startCameraScanner();
+    }
+}
+
+function submitNoQrAttendance() {
+    if (busy || handlingScan) return;
+    const siteId = document.getElementById("noqr-site").value;
+    if (!siteId) {
+        showStatus("Please select a site from the list first.", "error");
+        return;
+    }
+    handlingScan = true;
+    startIdleTimer();
+    processScanAttempt(siteId);
+}
+
 function openAttendance() {
     document.getElementById("contractor-greeting").innerText = wasCheckedIn
         ? `Welcome, ${userName}. You're currently checked in.`
         : `Welcome, ${userName}`;
     setAction(wasCheckedIn ? "Check-Out" : "Check-In");
-    showScreen("scanner", "Site Attendance", "Scan site QR code");
+    const noQrCb = document.getElementById("no-qr-mode");
+    const forceNoQr = features.qr === false;
+    if (noQrCb) {
+        noQrCb.checked = forceNoQr;
+        const wrap = noQrCb.closest(".noqr-toggle");
+        if (wrap) wrap.classList.toggle("hidden", forceNoQr);
+    }
+    showScreen("scanner", "Site Attendance", forceNoQr ? "Select site to check in / out" : "Scan site QR code");
     startIdleTimer();
-    startCameraScanner();
+    toggleNoQrMode(forceNoQr);
 }
 
 function backToMenu() {
     try { if (html5QrCode) html5QrCode.stop().catch(() => {}); } catch (err) {}
-    ["status-card", "retry-btn", "confirm-box", "nocheckin-box", "manual-form"].forEach((id) => {
-        document.getElementById(id).classList.add("hidden");
+    ["status-card", "retry-btn", "confirm-box", "nocheckin-box", "manual-form", "noqr-box"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add("hidden");
     });
+    handlingScan = false;
     pendingScan = null;
     if (userRole === "Contractor") { goHome(); return; }
     openMenu();
@@ -355,6 +410,7 @@ function setAction(action) {
     currentAction = action;
     document.getElementById("btn-in").classList.toggle("active", action === "Check-In");
     document.getElementById("btn-out").classList.toggle("active", action === "Check-Out");
+    updateNoQrButtonLabel();
     startIdleTimer();
 }
 
@@ -389,10 +445,12 @@ function showRetry() {
 }
 
 function retryScan() {
+    handlingScan = false;
     startIdleTimer();
     document.getElementById("retry-btn").classList.add("hidden");
     document.getElementById("status-card").classList.add("hidden");
-    startCameraScanner();
+    const noQrChecked = !!(document.getElementById("no-qr-mode") && document.getElementById("no-qr-mode").checked);
+    if (!noQrChecked) startCameraScanner();
 }
 
 // --- Location Capture & Logging ---
@@ -437,12 +495,14 @@ async function sendLog(siteId, lat, lng) {
             setTimeout(() => { appReload(); }, 3000);
         } else if (result.status === "ALREADY_CHECKED_IN") {
             // Ask before doing anything; nothing has been logged yet
+            handlingScan = false;
             pendingScan = { siteId: siteId, lat: lat, lng: lng };
             startIdleTimer();
             showStatus("You're already checked in here. Did you mean to check out?", "info");
             document.getElementById("confirm-box").classList.remove("hidden");
         } else if (result.status === "NO_CHECK_IN") {
             // Ask before doing anything; nothing has been logged yet
+            handlingScan = false;
             pendingScan = { siteId: siteId, lat: lat, lng: lng };
             startIdleTimer();
             showStatus("You're not checked in at this site. Did you mean to check in?", "info");
@@ -453,6 +513,7 @@ async function sendLog(siteId, lat, lng) {
             setTimeout(() => { appReload(); }, 4000);
         } else {
             // Stay logged in so they can try again
+            handlingScan = false;
             showStatus(`${action} failed: ${result.reason || "unknown error"}.${result.logged ? " This attempt has been recorded." : ""}`, "error");
             showRetry();
         }
@@ -478,6 +539,7 @@ function showStatus(message, type) {
 function confirmCheckout() {
     document.getElementById("confirm-box").classList.add("hidden");
     if (!pendingScan) return;
+    handlingScan = true;
     setAction("Check-Out");
     sendLog(pendingScan.siteId, pendingScan.lat, pendingScan.lng);
 }
@@ -494,6 +556,7 @@ function declineCheckout() {
 function confirmCheckIn() {
     document.getElementById("nocheckin-box").classList.add("hidden");
     if (!pendingScan) return;
+    handlingScan = true;
     setAction("Check-In");
     sendLog(pendingScan.siteId, pendingScan.lat, pendingScan.lng);
 }
