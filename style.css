@@ -534,9 +534,39 @@ body.portal-body {
     box-shadow: 0 4px 12px -3px rgba(2, 132, 199, 0.55);
 }
 
+.noqr-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #cbd5e1;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.noqr-toggle:hover {
+    border-color: var(--border-strong);
+    background: #192438;
+}
+
+.noqr-toggle input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent-sky);
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
 .scan-instructions {
     font-size: 0.8rem;
     color: var(--text-muted);
+    margin-bottom: 8px;
 }
 
 #qr-reader {
@@ -632,6 +662,7 @@ body.portal-body {
 
 .manual-title { font-weight: 700; font-size: 0.95rem; text-align: center; }
 .manual-form label { font-size: 0.8rem; color: var(--text-muted); }
+.manual-form select,
 .manual-form textarea {
     background: var(--bg-input);
     color: var(--text-main);
