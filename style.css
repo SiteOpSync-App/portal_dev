@@ -16,7 +16,7 @@
     --accent-pink: #ec4899;
 }
 
-* {
+*, *::before, *::after {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
@@ -27,16 +27,22 @@
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+html {
+    max-width: 100%;
+    overflow-x: clip;
+}
+
 body.portal-body {
     background-color: var(--bg-canvas);
     color: var(--text-main);
     min-height: 100dvh;
+    max-width: 100%;
     display: flex;
     justify-content: center;
     align-items: center;
     padding: 0;
     position: relative;
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 .ambient-grid {
@@ -67,6 +73,7 @@ body.portal-body {
     text-align: center;
     position: relative;
     z-index: 1;
+    overflow-x: clip;
     box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.75);
 }
 
@@ -285,6 +292,7 @@ body.portal-body {
     display: flex;
     flex-direction: column;
     gap: 14px;
+    max-width: 100%;
 }
 
 .hidden {
@@ -421,6 +429,8 @@ body.portal-body {
     gap: 14px;
     text-align: left;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     background: linear-gradient(145deg, rgba(28, 39, 60, 0.9), rgba(15, 23, 42, 0.96));
     border: 1px solid var(--border-subtle);
     border-left-width: 4px;
@@ -439,6 +449,11 @@ body.portal-body {
 
 .menu-card:active {
     transform: scale(0.985);
+}
+
+.menu-card > div,
+.menu-card span {
+    min-width: 0;
 }
 
 .menu-card.attend { border-left-color: var(--accent-sky); }
@@ -493,6 +508,7 @@ body.portal-body {
     color: #64748b;
     font-size: 1.3rem;
     font-weight: 600;
+    flex-shrink: 0;
 }
 
 /* Scanner & Toggle */
