@@ -303,8 +303,20 @@
                 <button type="button" id="btn-in" class="toggle-btn active" onclick="setAction('Check-In')">Check In</button>
                 <button type="button" id="btn-out" class="toggle-btn" onclick="setAction('Check-Out')">Check Out</button>
             </div>
-            <p class="scan-instructions">Align site QR code inside frame</p>
-            <div id="qr-reader"></div>
+            <label class="noqr-toggle">
+                <input type="checkbox" id="no-qr-mode" onchange="toggleNoQrMode(this.checked)">
+                <span>No QR code on site? Select site manually (GPS checked)</span>
+            </label>
+            <div id="qr-scan-wrap">
+                <p class="scan-instructions">Align site QR code inside frame</p>
+                <div id="qr-reader"></div>
+            </div>
+            <div id="noqr-box" class="manual-form hidden">
+                <label class="field">Select site
+                    <select id="noqr-site"></select>
+                </label>
+                <button type="button" class="qa-submit" id="noqr-submit-btn" onclick="submitNoQrAttendance()">CHECK IN AT SELECTED SITE</button>
+            </div>
             <div id="status-card" class="status-card hidden">
                 <p id="status-text">Processing...</p>
             </div>
