@@ -1,11 +1,15 @@
-const APPS_SCRIPT_URL = SITE_CONFIG.appsScriptUrl;   // set per deployment in config.js
+const APPS_SCRIPT_URL = SITE_CONFIG.appsScriptUrl;
 
-// If nobody scans anything for this long, the PIN is cleared and the PIN screen returns.
+// Idle screen lock timer (returns to login view on device, while keeping valid 12h session token unless logged out)
 const IDLE_LIMIT_MS = 2 * 60 * 1000;
+const QA_IDLE_MS = 15 * 60 * 1000;
 
-// --- VERSION: current release is below. Keep ALL files on the same number (see README.md) ---
 const APP_VERSION = "1.26.0";
 let lastScriptV = "";
+
+const SAVED_EMAIL_KEY = "igl_saved_email";
+const SESSION_KEY = "igl_session_v1";
+const QUEUE_KEY = "scanQueue";
 
 function cmpVer(a, b) {
     const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
@@ -34,7 +38,6 @@ function showVersion(scriptV) {
     el.classList.toggle("mismatch", c !== 0);
 }
 
-// --- Matching thin-stroke SVG icons across cards, camera/photo controls, and bottom nav ---
 const UI_ICONS = {
     attendance: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
     qa: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 5-3.2 8.2-7 9-3.8-.8-7-4-7-9V6l7-3z"/><path d="M9.5 12l1.8 1.8L15 10"/></svg>',
@@ -47,9 +50,7 @@ const UI_ICONS = {
     gallery: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>'
 };
 
-function iconSvg(name) {
-    return UI_ICONS[name] || "";
-}
+function iconSvg(name) { return UI_ICONS[name] || ""; }
 
 function hydrateStaticIcons() {
     document.querySelectorAll("[data-icon]").forEach((el) => {
@@ -61,6 +62,8 @@ function hydrateStaticIcons() {
         if (ic && !ic.innerHTML.trim()) ic.innerHTML = iconSvg("camera");
     });
 }
+
+const escHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function initialsOf(name) {
     const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
@@ -97,19 +100,21 @@ function normalizeFeatures(raw) {
     return Object.assign({}, DEFAULT_FEATURES, raw && typeof raw === "object" ? raw : {});
 }
 
+let sessionToken = "";
+let sessionExpiresAt = 0;
+let userEmail = "";
 let userName = "";
 let userSites = [];
 let wasCheckedIn = false;
 let checkedInSiteId = "";
 let userRole = "Contractor";
 let userCanInvoice = true;
-let features = Object.assign({}, DEFAULT_FEATURES);   // sections this client has switched on
+let features = Object.assign({}, DEFAULT_FEATURES);
 let loggedIn = false;
 let currentScreen = "pin";
-let qaMode = "standard";   // "progress" = the Progress page: tick stages, then QA unlocks
-let atSentinel = false;   // true while the browser history holds one extra entry for "not on the home screen"
+let qaMode = "standard";
+let atSentinel = false;
 let ignorePop = 0;
-let enteredPin = "";
 let currentAction = "Check-In";
 let html5QrCode = null;
 let busy = false;
@@ -117,76 +122,188 @@ let handlingScan = false;
 let idleTimer = null;
 let pendingScan = null;
 
-// --- Backend helper ---
-// text/plain avoids a CORS preflight, which Apps Script can't answer.
-async function callBackend(payload) {
-    const res = await fetch(APPS_SCRIPT_URL, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    showVersion(data.version);
-    return data;
-}
-
-// --- Idle timeout / log out ---
-function startIdleTimer(ms) {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { appReload(); }, ms || IDLE_LIMIT_MS);
-}
-
-function logout() {
-    clearTimeout(idleTimer);
-    loggedIn = false;
-    updateUserPill("", "");
-    appReload(); // clears the PIN from memory and stops the camera
-}
-
-// --- PIN Pad Logic ---
-function pressKey(num) {
-    if (busy) return;
-    if (enteredPin.length < 8) {
-        enteredPin += num;
-        updatePinDots();
+// --- 12-hour per-device session helpers (never stores password) ---
+function readStoredSession() {
+    try {
+        const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+        if (!s || !s.token || !s.expiresAt || Date.now() >= Number(s.expiresAt)) {
+            localStorage.removeItem(SESSION_KEY);
+            return null;
+        }
+        return s;
+    } catch (err) {
+        return null;
     }
 }
 
-function clearPin() {
-    if (busy) return;
-    enteredPin = "";
-    updatePinDots();
-    document.getElementById("pin-error").innerText = "";
+function writeStoredSession(s) {
+    try {
+        if (s && s.token) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+        else localStorage.removeItem(SESSION_KEY);
+    } catch (err) {}
 }
 
-function updatePinDots() {
-    const dots = "●".repeat(enteredPin.length) + "○".repeat(Math.max(0, 4 - enteredPin.length));
-    document.getElementById("pin-dots").innerText = dots;
+function getSavedEmail() {
+    try { return (localStorage.getItem(SAVED_EMAIL_KEY) || "").trim(); } catch (err) { return ""; }
 }
 
-async function submitPin() {
-    if (busy) return;
-    const errorEl = document.getElementById("pin-error");
+function saveEmailToDevice(email) {
+    try {
+        const clean = String(email || "").trim().toLowerCase();
+        if (clean) localStorage.setItem(SAVED_EMAIL_KEY, clean);
+    } catch (err) {}
+}
 
-    if (enteredPin.length < 4) {
-        errorEl.innerText = "Please enter your PIN.";
+function clearSavedEmail() {
+    try { localStorage.removeItem(SAVED_EMAIL_KEY); } catch (err) {}
+    const emailEl = document.getElementById("login-email");
+    const passEl = document.getElementById("login-password");
+    const notMeBtn = document.getElementById("not-me-btn");
+    const errEl = document.getElementById("login-error") || document.getElementById("pin-error");
+    if (emailEl) { emailEl.value = ""; emailEl.focus(); }
+    if (passEl) passEl.value = "";
+    if (notMeBtn) notMeBtn.classList.add("hidden");
+    if (errEl) errEl.innerText = "";
+}
+
+function hydrateLoginForm() {
+    const emailEl = document.getElementById("login-email");
+    const passEl = document.getElementById("login-password");
+    const notMeBtn = document.getElementById("not-me-btn");
+    const saved = getSavedEmail();
+    if (emailEl) {
+        emailEl.value = saved;
+        if (notMeBtn) notMeBtn.classList.toggle("hidden", !saved);
+        if (saved && passEl) passEl.focus();
+    }
+}
+
+// --- Backend helper ---
+async function callBackend(payload) {
+    const body = Object.assign({}, payload);
+    if (sessionToken && !body.token) body.token = sessionToken;
+    const res = await fetch(APPS_SCRIPT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    showVersion(data.version);
+    if (data.expired) {
+        writeStoredSession(null);
+        sessionToken = "";
+    }
+    return data;
+}
+
+// --- Idle timer & explicit Log out (revokes 12h server session immediately) ---
+function startIdleTimer(ms) {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+        if (!loggedIn) return;
+        loggedIn = false;
+        updateUserPill("", "");
+        showScreen("pin", "Site Login", "Sign in with your email and password");
+        hydrateLoginForm();
+    }, ms || IDLE_LIMIT_MS);
+}
+
+async function logout() {
+    clearTimeout(idleTimer);
+    const tok = sessionToken || (readStoredSession() || {}).token || "";
+    loggedIn = false;
+    sessionToken = "";
+    sessionExpiresAt = 0;
+    writeStoredSession(null);
+    updateUserPill("", "");
+    try {
+        if (tok) {
+            await fetch(APPS_SCRIPT_URL, {
+                method: "POST",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                body: JSON.stringify({ type: "logout", token: tok })
+            });
+        }
+    } catch (err) {}
+    appReload();
+}
+
+function applyAuthenticatedUser(result, email) {
+    sessionToken = result.token;
+    sessionExpiresAt = Number(result.expiresAt) || (Date.now() + 43200 * 1000);
+    userEmail = email;
+    userName = result.name;
+    userSites = result.sites || [];
+    wasCheckedIn = !!result.checkedIn;
+    checkedInSiteId = result.checkedInSiteId || "";
+    userRole = result.role || "Contractor";
+    userCanInvoice = result.canInvoice !== false;
+    features = normalizeFeatures(result.features);
+
+    saveEmailToDevice(email);
+    writeStoredSession({
+        token: sessionToken,
+        expiresAt: sessionExpiresAt,
+        email: userEmail,
+        name: userName,
+        role: userRole,
+        sites: userSites,
+        checkedIn: wasCheckedIn,
+        checkedInSiteId: checkedInSiteId,
+        canInvoice: userCanInvoice,
+        features: features
+    });
+
+    updateHoursLabels();
+    loggedIn = true;
+    updateUserPill(userName, userRole);
+    buildNav();
+    applyFeatures();
+
+    document.querySelectorAll(".back-btn").forEach((b) => b.classList.toggle("hidden", userRole !== "Contractor/QA"));
+    document.querySelectorAll(".hours-btn").forEach((b) => b.classList.toggle("hidden", userRole !== "Contractor" || !features.hours));
+
+    const home = roleHome(userRole);
+    if (!home) {
+        loggedIn = false;
+        updateUserPill("", "");
+        throw new Error("Nothing is switched on for your account yet. Please ask an admin.");
+    }
+    home();
+}
+
+async function submitLogin() {
+    if (busy) return;
+    const emailEl = document.getElementById("login-email");
+    const passEl = document.getElementById("login-password");
+    const errorEl = document.getElementById("login-error") || document.getElementById("pin-error");
+
+    const email = String((emailEl && emailEl.value) || "").trim().toLowerCase();
+    const password = String((passEl && passEl.value) || "");
+
+    if (!email) {
+        if (errorEl) errorEl.innerText = "Please enter your email address.";
+        return;
+    }
+    if (!password) {
+        if (errorEl) errorEl.innerText = "Please enter your password.";
         return;
     }
 
     busy = true;
-    errorEl.innerText = "Checking PIN...";
+    if (errorEl) errorEl.innerText = "Signing in...";
 
     try {
-        const result = await callBackend({ type: "verify", pin: enteredPin });
-
+        const result = await callBackend({ type: "login", email: email, password: password });
         if (result.status !== "SUCCESS") {
-            errorEl.innerText = (result.reason === "Invalid or Inactive PIN")
-                ? "PIN not recognised. Try again."
-                : (result.reason || "Something went wrong. Try again.");
-            enteredPin = "";
-            updatePinDots();
+            if (errorEl) errorEl.innerText = result.reason || "Sign-in failed. Try again.";
+            if (passEl) passEl.value = "";
             return;
         }
+
+        saveEmailToDevice(email);
+        if (passEl) passEl.value = "";
+        if (errorEl) errorEl.innerText = "";
 
         if (result.role === "Admin") {
             sessionStorage.setItem("adminToken", result.token);
@@ -195,43 +312,17 @@ async function submitPin() {
             return;
         }
 
-        errorEl.innerText = "";
-        features = normalizeFeatures(result.features);
-        const home = roleHome(result.role || "Contractor");
-        if (!home) {
-            errorEl.innerText = "Nothing is switched on for your account yet. Please ask an admin.";
-            enteredPin = "";
-            updatePinDots();
-            return;
-        }
-        pinHash = await sha256(enteredPin);
-        try { localStorage.setItem("known:" + pinHash, JSON.stringify({ name: result.name, role: result.role, sites: result.sites || [], canInvoice: result.canInvoice !== false, features: features })); } catch (err) {}
-        setLocalCi(!!result.checkedIn, result.checkedInSiteId || "");
-        userName = result.name;
-        userSites = result.sites || [];
-        wasCheckedIn = !!result.checkedIn;
-        checkedInSiteId = result.checkedInSiteId || "";
-        userRole = result.role || "Contractor";
-        userCanInvoice = result.canInvoice !== false;   // invoicing can be switched off per person
-        updateHoursLabels();
-        loggedIn = true;
-        updateUserPill(userName, userRole);
-        buildNav();
-        applyFeatures();
-
-        // "Back to menu" only makes sense for people who have both options
-        document.querySelectorAll(".back-btn").forEach((b) => b.classList.toggle("hidden", userRole !== "Contractor/QA"));
-        document.querySelectorAll(".hours-btn").forEach((b) => b.classList.toggle("hidden", userRole !== "Contractor" || !features.hours));
-
-        home();
+        applyAuthenticatedUser(result, email);
     } catch (err) {
-        // No signal: a PIN that has worked on this phone before still lets you scan; the server re-checks it when the scan is sent
-        if (await offlineLogin()) return;
-        errorEl.innerText = "No signal. Move to a spot with signal and try again. (After you've logged in once with signal, your PIN also works offline for check-in/out.)";
+        if (errorEl) errorEl.innerText = err && err.message ? err.message : "No signal. Check your connection and try again.";
     } finally {
         busy = false;
     }
 }
+
+// Keep legacy PIN helpers mapped safely to login/clear so old calls never break
+function clearPin() { clearSavedEmail(); }
+function submitPin() { submitLogin(); }
 
 // --- What this client has switched on ---
 function roleHome(role) {
@@ -254,16 +345,18 @@ function showScreen(name, title, sub) {
     });
     document.getElementById("app-title").innerText = title;
     document.getElementById("app-subtitle").innerText = sub;
-    if (name === "pin") updateUserPill("", "");
-    else if (loggedIn) updateUserPill(userName, userRole);
+    if (name === "pin") {
+        updateUserPill("", "");
+        hydrateLoginForm();
+    } else if (loggedIn) {
+        updateUserPill(userName, userRole);
+    }
     window.scrollTo(0, 0);
     currentScreen = name;
     syncHistory(name);
     updateNav(name);
 }
 
-// --- Phone back button and bottom navigation bar ---
-// Back moves up one screen inside the app instead of leaving it. From a home screen it leaves as normal.
 const isHomeScreen = (name) => name === "pin" || name === "menu" ||
     (name === "scanner" && userRole === "Contractor") || (name === "qa" && userRole === "QA");
 
@@ -405,7 +498,6 @@ function backToMenu() {
     openMenu();
 }
 
-// --- Action Toggle Logic ---
 function setAction(action) {
     currentAction = action;
     document.getElementById("btn-in").classList.toggle("active", action === "Check-In");
@@ -414,10 +506,8 @@ function setAction(action) {
     startIdleTimer();
 }
 
-// --- Camera & Scanner Logic ---
 async function startCameraScanner() {
     handlingScan = false;
-
     if (html5QrCode) {
         try { await html5QrCode.clear(); } catch (err) {}
     }
@@ -427,7 +517,6 @@ async function startCameraScanner() {
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 220, height: 220 } },
         (scannedSiteId) => {
-            // The camera can report the same code several times before it stops: only act once
             if (handlingScan) return;
             handlingScan = true;
             html5QrCode.stop().catch(() => {});
@@ -440,9 +529,7 @@ async function startCameraScanner() {
     });
 }
 
-function showRetry() {
-    document.getElementById("retry-btn").classList.remove("hidden");
-}
+function showRetry() { document.getElementById("retry-btn").classList.remove("hidden"); }
 
 function retryScan() {
     handlingScan = false;
@@ -453,18 +540,12 @@ function retryScan() {
     if (!noQrChecked) startCameraScanner();
 }
 
-// --- Location Capture & Logging ---
 function processScanAttempt(siteId) {
     showStatus("Requesting GPS location...", "info");
-
     if ("geolocation" in navigator) {
         navigator.geolocation.getCurrentPosition(
-            (position) => {
-                sendLog(siteId, position.coords.latitude, position.coords.longitude);
-            },
-            () => {
-                sendLog(siteId, "Denied", "Denied");
-            },
+            (position) => sendLog(siteId, position.coords.latitude, position.coords.longitude),
+            () => sendLog(siteId, "Denied", "Denied"),
             { enableHighAccuracy: true, timeout: 8000 }
         );
     } else {
@@ -481,7 +562,7 @@ async function sendLog(siteId, lat, lng, noQrOverride) {
     try {
         const result = await callBackend({
             type: "log",
-            pin: enteredPin,
+            token: sessionToken,
             siteId: siteId,
             action: action,
             latitude: lat,
@@ -491,42 +572,39 @@ async function sendLog(siteId, lat, lng, noQrOverride) {
         });
 
         if (result.status === "SUCCESS") {
-            // Success ends the session so the next person starts from the PIN screen
-            setLocalCi(action === "Check-In", siteId);
-            clearTimeout(idleTimer);
+            wasCheckedIn = action === "Check-In";
+            checkedInSiteId = wasCheckedIn ? siteId : "";
+            writeStoredSession(Object.assign({}, readStoredSession() || {}, {
+                token: sessionToken,
+                expiresAt: sessionExpiresAt,
+                checkedIn: wasCheckedIn,
+                checkedInSiteId: checkedInSiteId
+            }));
             showStatus(`✓ ${action} logged for ${result.name}`, "success");
-            setTimeout(() => { appReload(); }, 3000);
+            setTimeout(() => { goHome(); }, 1500);
         } else if (result.status === "ALREADY_CHECKED_IN") {
-            // Ask before doing anything; nothing has been logged yet
             handlingScan = false;
             pendingScan = { siteId: siteId, lat: lat, lng: lng, noQr: noQr };
             startIdleTimer();
             showStatus("You're already checked in here. Did you mean to check out?", "info");
             document.getElementById("confirm-box").classList.remove("hidden");
         } else if (result.status === "NO_CHECK_IN") {
-            // Ask before doing anything; nothing has been logged yet
             handlingScan = false;
             pendingScan = { siteId: siteId, lat: lat, lng: lng, noQr: noQr };
             startIdleTimer();
             showStatus("You're not checked in at this site. Did you mean to check in?", "info");
             document.getElementById("nocheckin-box").classList.remove("hidden");
-        } else if (result.reason === "Invalid or Inactive PIN") {
-            // PIN was switched off mid-session: retrying can't help
-            showStatus(`${action} failed: ${result.reason}.`, "error");
-            setTimeout(() => { appReload(); }, 4000);
+        } else if (result.expired) {
+            showStatus("Session expired. Please sign in again.", "error");
+            setTimeout(() => { showScreen("pin", "Site Login", "Sign in with your email and password"); }, 1800);
         } else {
-            // Stay logged in so they can try again
             handlingScan = false;
             showStatus(`${action} failed: ${result.reason || "unknown error"}.${result.logged ? " This attempt has been recorded." : ""}`, "error");
             showRetry();
         }
     } catch (err) {
-        // No signal: keep the scan on the phone (with the time and GPS position) and send it later
-        enqueue({ queueId: queueId, pin: enteredPin, siteId: siteId, action: action, latitude: lat, longitude: lng, noQr: noQr, clientTime: scanTime });
-        setLocalCi(action === "Check-In", siteId);
-        clearTimeout(idleTimer);
-        showStatus(`No signal. Your ${action} is saved on this phone but is NOT recorded yet. It will send by itself once you have signal. Keep this page open if you can, or open it again later.`, "info");
-        setTimeout(() => { appReload(); }, 8000);
+        enqueue({ queueId: queueId, token: sessionToken, siteId: siteId, action: action, latitude: lat, longitude: lng, noQr: noQr, clientTime: scanTime });
+        showStatus(`No signal. Your ${action} is saved on this phone and will send automatically once you have signal.`, "info");
     }
 }
 
@@ -538,7 +616,6 @@ function showStatus(message, type) {
     text.innerText = message;
 }
 
-// --- "Did you mean to check out?" ---
 function confirmCheckout() {
     document.getElementById("confirm-box").classList.add("hidden");
     if (!pendingScan) return;
@@ -550,12 +627,9 @@ function confirmCheckout() {
 function declineCheckout() {
     document.getElementById("confirm-box").classList.add("hidden");
     pendingScan = null;
-    clearTimeout(idleTimer);
     showStatus("OK, nothing has been logged.", "info");
-    setTimeout(() => { appReload(); }, 3000);
 }
 
-// --- "Did you mean to check in?" ---
 function confirmCheckIn() {
     document.getElementById("nocheckin-box").classList.add("hidden");
     if (!pendingScan) return;
@@ -567,12 +641,9 @@ function confirmCheckIn() {
 function declineCheckIn() {
     document.getElementById("nocheckin-box").classList.add("hidden");
     pendingScan = null;
-    clearTimeout(idleTimer);
     showStatus("OK, nothing has been logged.", "info");
-    setTimeout(() => { appReload(); }, 3000);
 }
 
-// --- "I forgot to check in": comment + optional manual arrival time ---
 function showManualForm() {
     document.getElementById("nocheckin-box").classList.add("hidden");
     document.getElementById("status-card").classList.add("hidden");
@@ -584,29 +655,23 @@ function showManualForm() {
 function cancelManual() {
     document.getElementById("manual-form").classList.add("hidden");
     pendingScan = null;
-    clearTimeout(idleTimer);
     showStatus("OK, nothing has been logged.", "info");
-    setTimeout(() => { appReload(); }, 3000);
 }
 
 async function submitManualCheckout() {
     if (busy || !pendingScan) return;
-
     const errorEl = document.getElementById("manual-error");
     const comment = document.getElementById("manual-comment").value.trim();
-
     if (!comment) {
         errorEl.innerText = "Please add your check-in time and the reason.";
         return;
     }
-
     busy = true;
     errorEl.innerText = "Submitting...";
-
     try {
         const result = await callBackend({
             type: "log",
-            pin: enteredPin,
+            token: sessionToken,
             siteId: pendingScan.siteId,
             action: "Check-Out",
             latitude: pendingScan.lat,
@@ -615,16 +680,10 @@ async function submitManualCheckout() {
             manual: true,
             comment: comment
         });
-
         if (result.status === "SUCCESS") {
-            clearTimeout(idleTimer);
             document.getElementById("manual-form").classList.add("hidden");
             showStatus(`✓ Check-Out logged for ${result.name} (no check-in recorded)`, "success");
-            setTimeout(() => { appReload(); }, 3000);
-        } else if (result.reason === "Invalid or Inactive PIN") {
-            document.getElementById("manual-form").classList.add("hidden");
-            showStatus(`Check-Out failed: ${result.reason}.`, "error");
-            setTimeout(() => { appReload(); }, 4000);
+            setTimeout(() => { goHome(); }, 1500);
         } else {
             errorEl.innerText = result.reason || "Something went wrong. Please try again.";
         }
@@ -635,23 +694,19 @@ async function submitManualCheckout() {
     }
 }
 
-// Typing a comment counts as activity, so the idle log-out doesn't interrupt it
 document.getElementById("manual-comment").addEventListener("input", startIdleTimer);
 
 // --- Quality Assurance inspection ---
-// The questions are kept by the admins (QA Checklist tab) and depend on the report type chosen.
 let QA_CHECKS = [];
 let qaType = "";
 let qaInstalls = [], qaInstallPrev = "", qaProjectPrev = "";
 let qaStages = [], qaHasSetup = true;
-const QA_IDLE_MS = 15 * 60 * 1000;   // longer idle limit while filling in a report
-const QA_MAX_PHOTOS = 6;          // extra photos at the end of the form
-const QA_MAX_PER_CHECK = 3;       // photos per question
+const QA_MAX_PHOTOS = 6;
+const QA_MAX_PER_CHECK = 3;
 let qaPhotos = [];
 let qaCheckPhotos = {};
 let qaResults = {};
 
-const escHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const qaMsg = (t, ok) => {
     const el = document.getElementById("qa-msg");
     el.innerText = t;
@@ -679,7 +734,6 @@ async function openQa(mode) {
     qaMsg("");
     const proj = document.getElementById("qa-project");
     if (!loadQaDraft()) {
-        // If they're checked in, default the project to the site they're checked in at
         if (!proj.value && checkedInSiteId) proj.value = checkedInSiteId;
         qaProjectPrev = proj.value;
         loadQaInstalls(proj.value);
@@ -688,7 +742,6 @@ async function openQa(mode) {
     startIdleTimer(QA_IDLE_MS);
 }
 
-// Project details for the chosen project (set on the project card in the dashboard)
 function showQaProject() {
     const s = userSites.find((x) => x.id === document.getElementById("qa-project").value) || {};
     document.getElementById("qa-projno").value = s.projectNo || "";
@@ -704,9 +757,9 @@ async function loadQaQuestions(type, draft) {
     box.innerHTML = '<p class="note-small">Loading questions...</p>';
     const key = "qaQuestions:" + type;
     try {
-        const r = await callBackend({ type: "qaQuestions", pin: enteredPin, reportType: type,
+        const r = await callBackend({ type: "qaQuestions", reportType: type,
                                       installId: qaMode === "progress" ? document.getElementById("qa-install").value : "", viaProgress: qaMode === "progress" });
-        if (document.getElementById("qa-type").value !== type) return;   // they changed their mind while loading
+        if (document.getElementById("qa-type").value !== type) return;
         if (r.status !== "SUCCESS") { QA_CHECKS = []; box.innerHTML = `<p class="error-msg">${escHtml(r.reason || "Could not load the questions.")}</p>`; return; }
         QA_CHECKS = r.questions;
         try { localStorage.setItem(key, JSON.stringify(r.questions)); } catch (err) {}
@@ -826,7 +879,6 @@ function applyQaDraft(d) {
     qaMsg("Draft restored. Add your photos again.", true);
 }
 
-// Returns true when a saved draft with a project was found (it then loads the installations itself)
 function loadQaDraft() {
     try {
         const d = JSON.parse(localStorage.getItem(qaDraftKey()) || "null");
@@ -838,15 +890,14 @@ function loadQaDraft() {
     } catch (err) { return false; }
 }
 
-// Installations the office has set up for the chosen project (cached on the phone for poor signal)
 async function loadQaInstalls(siteId, draft) {
     qaInstalls = []; qaStages = []; qaHasSetup = true;
     let offlineErr = "";
     if (siteId) {
         const progress = qaMode === "progress", key = "qaInstalls:" + siteId;
         try {
-            const r = await callBackend({ type: progress ? "progressList" : "qaInstalls", pin: enteredPin, siteId: siteId });
-            if (document.getElementById("qa-project").value !== siteId) return;   // they changed project while loading
+            const r = await callBackend({ type: progress ? "progressList" : "qaInstalls", siteId: siteId });
+            if (document.getElementById("qa-project").value !== siteId) return;
             if (r.status === "SUCCESS") {
                 qaInstalls = r.installs;
                 if (progress) { qaStages = r.stages || []; qaHasSetup = r.hasSetup !== false; }
@@ -877,7 +928,6 @@ function fillQaInstalls(keep) {
     sel.value = keep || "";
 }
 
-// A listed installation fills the details and the report type; Ad hoc lets the inspector type them in
 function applyQaInstall(id, d) {
     const adhoc = id === "__adhoc", inst = qaInstalls.find((i) => i.id === id);
     const fields = { ref: "qa-ref", phase: "qa-phase", level: "qa-level", drawings: "qa-drawings" };
@@ -900,7 +950,6 @@ function applyQaInstall(id, d) {
     loadQaQuestions(qaType, d);
 }
 
-// ---- Progress page: tick the payment stages; the QA form below unlocks when every stage is ticked ----
 const canQa = () => userRole === "QA" || userRole === "Contractor/QA";
 const qaInstObj = () => qaInstalls.find((i) => i.id === document.getElementById("qa-install").value);
 const qaStagesComplete = (inst) => !!inst && qaStages.length > 0 && qaStages.every((s) => (inst.done || []).indexOf(s.id) >= 0);
@@ -933,7 +982,7 @@ document.getElementById("qa-stages").addEventListener("change", async (e) => {
     if (!cb || !inst) return;
     cb.disabled = true;
     try {
-        const r = await callBackend({ type: "stageSet", pin: enteredPin, installId: inst.id, stageId: cb.dataset.stage, done: cb.checked });
+        const r = await callBackend({ type: "stageSet", installId: inst.id, stageId: cb.dataset.stage, done: cb.checked });
         if (r.status === "SUCCESS") {
             inst.done = r.done;
             fillQaInstalls(inst.id);
@@ -971,7 +1020,6 @@ document.getElementById("qa-install").addEventListener("change", (e) => {
     applyQaInstall(next);
 });
 
-// Report type can only be changed for an ad hoc installation
 document.getElementById("qa-type").addEventListener("change", (e) => {
     const next = e.target.value;
     if (next !== qaType && hasQaWork() && !confirm("Changing the report type clears your answers and photos for the questions. Continue?")) { e.target.value = qaType; return; }
@@ -1010,14 +1058,14 @@ async function submitQa() {
     busy = true;
     qaMsg("Uploading report and photos. This can take a minute...", true);
     try {
-        const r = await callBackend({ type: "qa", pin: enteredPin, siteId: siteId, reportType: reportType, installId: installId === "__adhoc" ? "" : installId, viaProgress: qaMode === "progress",
+        const r = await callBackend({ type: "qa", siteId: siteId, reportType: reportType, installId: installId === "__adhoc" ? "" : installId, viaProgress: qaMode === "progress",
                                       ref: ref, phase: document.getElementById("qa-phase").value.trim(), level: document.getElementById("qa-level").value.trim(),
                                       drawings: document.getElementById("qa-drawings").value.trim(), checks: checks, photos: qaPhotos,
                                       extra: document.getElementById("qa-extra").value.trim() });
         if (r.status === "SUCCESS") {
             try { localStorage.removeItem(qaDraftKey()); } catch (err) {}
             qaMsg("✓ Inspection report submitted. Thank you.", true);
-            setTimeout(qaMode === "progress" ? () => openQa("progress") : (userRole === "Contractor/QA" ? openMenu : () => appReload()), 2500);
+            setTimeout(qaMode === "progress" ? () => openQa("progress") : () => goHome(), 2000);
         } else {
             qaMsg(r.reason || "Something went wrong. Please try again.");
         }
@@ -1033,7 +1081,6 @@ document.getElementById("qa-checks").addEventListener("click", (e) => {
     if (b) setQaResult(b.parentElement.dataset.id, b.dataset.r);
 });
 
-// photos for a single question
 document.getElementById("qa-checks").addEventListener("change", async (e) => {
     const inp = e.target.closest("input[data-q]");
     if (!inp) return;
@@ -1050,7 +1097,6 @@ document.getElementById("qa-file").addEventListener("change", async (e) => {
     renderThumbs();
 });
 
-// Typing or tapping in the report counts as activity
 ["input", "click"].forEach((ev) =>
     document.getElementById("qa-screen").addEventListener(ev, () => startIdleTimer(QA_IDLE_MS)));
 
@@ -1065,7 +1111,7 @@ const dmyShort = (s) => s.slice(8, 10) + "/" + s.slice(5, 7);
 const hmText = (m) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 const gbp = (n) => "\u00A3" + Number(n).toFixed(2);
 
-function weekRange() {   // Monday to Sunday
+function weekRange() {
     const d = new Date();
     d.setHours(12, 0, 0, 0);
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + weekOffset * 7);
@@ -1088,7 +1134,6 @@ function dayMinutes() {
 
 function openHours() {
     weekOffset = 0;
-    // invoice buttons stay hidden unless this person has invoicing on (known from login), so they never flash up
     document.getElementById("btn-prepare").classList.toggle("hidden", !userCanInvoice);
     document.getElementById("btn-myinv").classList.toggle("hidden", !userCanInvoice);
     document.getElementById("btn-details").classList.toggle("hidden", !userCanInvoice);
@@ -1100,7 +1145,7 @@ function openHours() {
 function hoursBack() { goHome(); }
 
 function shiftWeek(n) {
-    weekOffset = Math.min(0, weekOffset + n);   // no future weeks
+    weekOffset = Math.min(0, weekOffset + n);
     loadHours();
 }
 
@@ -1109,11 +1154,11 @@ async function loadHours() {
     document.getElementById("week-label").innerText = `${dmyFull(from)} - ${dmyFull(to)}`;
     msg.innerText = "Loading...";
     try {
-        const r = await callBackend({ type: "hours", pin: enteredPin, from: from, to: to });
+        const r = await callBackend({ type: "hours", from: from, to: to });
         if (r.status !== "SUCCESS") { msg.innerText = r.reason || "Could not load your hours."; return; }
         msg.innerText = "";
         hoursData = { from: from, to: to, shifts: r.shifts, incomplete: r.incomplete, invoice: r.invoice, details: r.details || {}, canInvoice: r.canInvoice !== false };
-        const invOn = r.canInvoice !== false;   // invoicing can be switched off per person
+        const invOn = r.canInvoice !== false;
         document.getElementById("btn-prepare").classList.toggle("hidden", !invOn);
         document.getElementById("btn-myinv").classList.toggle("hidden", !invOn);
         document.getElementById("btn-details").classList.toggle("hidden", !invOn);
@@ -1138,7 +1183,6 @@ function renderHours() {
     document.getElementById("hours-note").innerText = note;
 }
 
-// --- Invoice ---
 function openInvoice() {
     if (!hoursData || !hoursData.shifts.length) { document.getElementById("hours-msg").innerText = "There are no completed hours to invoice this week."; return; }
     const mins = dayMinutes(), saved = {};
@@ -1203,7 +1247,7 @@ async function submitInvoice() {
     msg.style.color = "#4ade80";
     msg.innerText = "Submitting invoice...";
     try {
-        const r = await callBackend({ type: "invoice", pin: enteredPin, from: hoursData.from, to: hoursData.to, rates: rates });
+        const r = await callBackend({ type: "invoice", from: hoursData.from, to: hoursData.to, rates: rates });
         if (r.status === "SUCCESS") {
             lastInvoice = r.invoice;
             const last = Object.values(rates).pop();
@@ -1229,19 +1273,12 @@ function downloadInvoice() {
 
 document.getElementById("t-invoice").addEventListener("input", () => { recalcInvoice(); startIdleTimer(QA_IDLE_MS); });
 
-// --- Poor signal: offline PIN, saved scans and automatic retry ---
-const QUEUE_KEY = "scanQueue";
-let pinHash = "";
+// --- Offline scan queue ---
 let flushing = false;
 let noteTimer = null;
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const getQueue = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); } catch (err) { return []; } };
-
-async function sha256(t) {
-    const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("igl:" + t));
-    return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
-}
 
 function updateQueueBanner() {
     const n = getQueue().length, el = document.querySelector(".queue-banner");
@@ -1267,52 +1304,10 @@ function queueNote(msg, ok) {
     noteTimer = setTimeout(() => el.classList.add("hidden"), 20000);
 }
 
-// What this phone last knew about whether you're checked in (used only when there is no signal)
-function setLocalCi(on, siteId) {
-    if (!pinHash) return;
-    try {
-        if (on) localStorage.setItem("ci:" + pinHash, JSON.stringify({ day: isoDate(new Date()), siteId: siteId }));
-        else localStorage.removeItem("ci:" + pinHash);
-    } catch (err) {}
-}
-
-function getLocalCi() {
-    try {
-        const c = JSON.parse(localStorage.getItem("ci:" + pinHash) || "null");
-        return c && c.day === isoDate(new Date()) ? c : null;
-    } catch (err) { return null; }
-}
-
-async function offlineLogin() {
-    try {
-        const h = await sha256(enteredPin);
-        const k = JSON.parse(localStorage.getItem("known:" + h) || "null");
-        if (!k || k.role === "QA" || k.role === "Admin") return false;   // attendance only
-        pinHash = h;
-        userName = k.name;
-        userSites = k.sites || [];
-        userRole = k.role || "Contractor";
-        userCanInvoice = k.canInvoice !== false;
-        features = normalizeFeatures(k.features);
-        if (!features.attendance) return false;   // offline mode is for check-in / check-out only
-        updateHoursLabels();
-        loggedIn = true;
-        const ci = getLocalCi();
-        wasCheckedIn = !!ci;
-        checkedInSiteId = ci ? ci.siteId : "";
-        updateUserPill(userName, userRole);
-        buildNav();
-        applyFeatures();
-        document.querySelectorAll(".back-btn, .hours-btn").forEach((b) => b.classList.add("hidden"));
-        document.getElementById("pin-error").innerText = "";
-        queueNote("No signal: offline mode. Scan the site QR code as normal. Your scan is saved on this phone and sent when you're back online. It is NOT recorded until then.", false);
-        openAttendance();
-        return true;
-    } catch (err) { return false; }
-}
-
 async function flushQueue() {
     if (flushing) return;
+    const activeTok = sessionToken || (readStoredSession() || {}).token || "";
+    if (!activeTok) return;
     flushing = true;
     try {
         while (getQueue().length) {
@@ -1320,18 +1315,18 @@ async function flushQueue() {
             const when = new Date(item.clientTime).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
             let r;
             try {
-                r = await callBackend(Object.assign({ type: "log", queued: true }, item));
-            } catch (err) { break; }   // still no signal: try again later
+                r = await callBackend(Object.assign({}, item, { type: "log", token: activeTok, queued: true }));
+            } catch (err) { break; }
             setQueue(getQueue().filter((x) => x.queueId !== item.queueId));
             if (r.status === "SUCCESS") queueNote(`✓ Your saved ${item.action} from ${when} has been recorded.`, true);
-            else if (r.status === "NO_CHECK_IN") queueNote(`Your saved ${item.action} from ${when} wasn't recorded: you weren't checked in at that site. Tell an admin if this is wrong.`, false);
-            else if (r.status === "ALREADY_CHECKED_IN") queueNote(`Your saved ${item.action} from ${when} wasn't recorded: you were already checked in. Tell an admin if this is wrong.`, false);
-            else queueNote(`Your saved ${item.action} from ${when} couldn't be recorded: ${r.reason || "unknown error"}. Tell an admin.`, false);
+            else if (r.status === "NO_CHECK_IN") queueNote(`Your saved ${item.action} from ${when} wasn't recorded: you weren't checked in at that site.`, false);
+            else if (r.status === "ALREADY_CHECKED_IN") queueNote(`Your saved ${item.action} from ${when} wasn't recorded: you were already checked in.`, false);
+            else queueNote(`Your saved ${item.action} from ${when} couldn't be recorded: ${r.reason || "unknown error"}.`, false);
         }
     } finally { flushing = false; }
 }
 
-// --- My invoices (current and previous tax year) ---
+// --- My invoices ---
 let myInvoices = [];
 
 async function openMyInvoices() {
@@ -1342,7 +1337,7 @@ async function openMyInvoices() {
     body.innerHTML = "";
     sum.classList.add("hidden");
     try {
-        const r = await callBackend({ type: "myInvoices", pin: enteredPin });
+        const r = await callBackend({ type: "myInvoices" });
         if (r.status !== "SUCCESS") { msg.innerText = r.reason || "Could not load your invoices."; return; }
         msg.innerText = "";
         myInvoices = r.invoices;
@@ -1368,14 +1363,13 @@ async function openMyInvoices() {
 
 function downloadMyInvoice(i) { printInvoice(myInvoices[i]); }
 
-// People with invoicing switched off only see "hours", never "invoice"
 function updateHoursLabels() {
     const sub = document.getElementById("hrs-sub");
     if (sub) sub.innerText = userCanInvoice ? "View Hours & Create Invoice" : "View Hours";
     document.querySelectorAll(".hours-btn").forEach((b) => { b.innerText = userCanInvoice ? "My hours & invoices" : "My hours"; });
 }
 
-// --- Install as an app (Android Chrome offers this; iPhone uses Share > Add to Home Screen) ---
+// --- Install as an app ---
 let installPrompt = null;
 const isInstalled = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 
@@ -1395,7 +1389,7 @@ document.getElementById("install-btn").addEventListener("click", async () => {
 
 window.addEventListener("appinstalled", () => document.getElementById("install-btn").classList.add("hidden"));
 
-// --- My details (invoice details the contractor can edit themselves) ---
+// --- My details ---
 const DETAIL_FIELDS = { business: "d-biz", address: "d-addr", regNo: "d-reg", vat: "d-vat", utr: "d-utr", email: "d-email", phone: "d-phone", payment: "d-pay" };
 
 async function openDetails() {
@@ -1405,7 +1399,7 @@ async function openDetails() {
     msg.style.color = "";
     msg.innerText = "Loading...";
     try {
-        const r = await callBackend({ type: "myDetails", pin: enteredPin });
+        const r = await callBackend({ type: "myDetails" });
         if (r.status !== "SUCCESS") { msg.innerText = r.reason || "Could not load your details."; return; }
         for (const k in DETAIL_FIELDS) document.getElementById(DETAIL_FIELDS[k]).value = r.details[k] || "";
         msg.innerText = "";
@@ -1422,7 +1416,7 @@ async function saveMyDetails() {
     msg.style.color = "#4ade80";
     msg.innerText = "Saving...";
     try {
-        const r = await callBackend({ type: "saveDetails", pin: enteredPin, details: details });
+        const r = await callBackend({ type: "saveDetails", details: details });
         if (r.status === "SUCCESS") {
             if (hoursData) hoursData.details = r.details;
             msg.innerText = "✓ Saved. These will be used on your next invoice.";
@@ -1440,9 +1434,9 @@ async function saveMyDetails() {
 
 document.getElementById("details-screen").addEventListener("input", () => startIdleTimer(QA_IDLE_MS));
 
-// --- Daily diary: notes plus before and after photos for each job, kept as a draft until submitted ---
+// --- Daily diary ---
 let dy = { entries: [], checkins: [], today: "", cur: null, dirty: false };
-const DY_MAX = 6;   // photos per section
+const DY_MAX = 6;
 const dyDay = (s) => s.slice(8, 10) + "/" + s.slice(5, 7);
 const dyMsg = (t, ok) => { const el = document.getElementById("dy-msg"); el.innerText = t; el.style.color = ok ? "#4ade80" : ""; };
 
@@ -1460,7 +1454,7 @@ async function dyLoad() {
     const box = document.getElementById("dy-cards");
     box.innerHTML = '<p class="note-small">Loading...</p>';
     try {
-        const r = await callBackend({ type: "diaryToday", pin: enteredPin });
+        const r = await callBackend({ type: "diaryToday" });
         if (r.status !== "SUCCESS") { box.innerHTML = `<p class="error-msg">${escHtml(r.reason || "Could not load your diary.")}</p>`; return; }
         dy.entries = r.entries; dy.checkins = r.checkins; dy.today = r.today;
         renderDiaryList();
@@ -1548,12 +1542,11 @@ function dyRemove(sec, i) {
     dyThumbs(sec);
 }
 
-// Photos already saved to Drive are fetched so the person can see them again
 async function dyLoadPhotos() {
     const c = dy.cur;
     if (!c || !c.id || !(c.before.length || c.after.length)) return;
     try {
-        const r = await callBackend({ type: "diaryPhotos", pin: enteredPin, entryId: c.id });
+        const r = await callBackend({ type: "diaryPhotos", entryId: c.id });
         if (r.status !== "SUCCESS" || dy.cur !== c) return;
         c.before.forEach((p, i) => { if (p.id && r.before[i]) p.url = r.before[i]; });
         c.after.forEach((p, i) => { if (p.id && r.after[i]) p.url = r.after[i]; });
@@ -1575,13 +1568,12 @@ async function saveDiary(submit) {
     dyMsg(submit ? "Submitting. Uploading photos can take a minute..." : "Saving your draft. Uploading photos can take a minute...", true);
     try {
         const r = await callBackend({
-            type: "diarySave", pin: enteredPin, entryId: c.id, siteId: c.siteId, notes: notes, submit: submit,
+            type: "diarySave", entryId: c.id, siteId: c.siteId, notes: notes, submit: submit,
             keepBefore: c.before.filter((p) => p.id).map((p) => p.id), keepAfter: c.after.filter((p) => p.id).map((p) => p.id),
             addBefore: c.before.filter((p) => p.data).map((p) => p.data), addAfter: c.after.filter((p) => p.data).map((p) => p.data)
         });
         if (r.status !== "SUCCESS") { dyMsg(r.reason || "Something went wrong. Please try again."); return; }
         const e = r.entry;
-        // the server returns ids as: the ones kept, then the new ones in the order they were sent
         const rebuild = (list, ids) => {
             const kept = list.filter((p) => p.id), added = list.filter((p) => p.data);
             return kept.concat(added.map((p, i) => ({ id: ids[kept.length + i], url: p.data })));
@@ -1609,7 +1601,7 @@ async function dyDiscard() {
     if (!confirm("Delete this draft and its photos? This can't be undone.")) return;
     busy = true;
     try {
-        const r = await callBackend({ type: "diaryDiscard", pin: enteredPin, entryId: dy.cur.id });
+        const r = await callBackend({ type: "diaryDiscard", entryId: dy.cur.id });
         if (r.status !== "SUCCESS") { dyMsg(r.reason || "Could not delete the draft."); return; }
         dy.dirty = false;
         openDiary();
@@ -1629,7 +1621,6 @@ function diaryBack() {
     goHome();
 }
 
-// photos picked from the camera or the gallery
 document.getElementById("diary-screen").addEventListener("change", async (e) => {
     const inp = e.target.closest("input[data-sec]");
     if (!inp || !dy.cur) return;
@@ -1647,24 +1638,26 @@ document.getElementById("dy-notes").addEventListener("input", () => { dy.dirty =
 
 // --- Help & FAQ ---
 function openFaq() { showScreen("faq", "Help & FAQ", "Common questions"); }
-function closeFaq() { showScreen("pin", "Site Login", "Enter your PIN"); }
+function closeFaq() { showScreen("pin", "Site Login", "Sign in with your email and password"); }
 
-// --- Keyboard entry on the PIN screen (handy on desktop) ---
-document.addEventListener("keydown", (e) => {
-    if (document.getElementById("pin-screen").classList.contains("hidden")) return;
-    if (/^\d$/.test(e.key)) pressKey(e.key);
-    else if (e.key === "Backspace" && !busy) { enteredPin = enteredPin.slice(0, -1); updatePinDots(); }
-    else if (e.key === "Enter") submitPin();
-});
-
-// --- Footer year & static icons ---
+// --- Start-up: resume valid 12h per-device session if still active ---
 document.getElementById("footer-year").innerText = new Date().getFullYear();
 hydrateStaticIcons();
 updateUserPill("", "");
-
+hydrateLoginForm();
 showVersion();
 
-// --- Start-up: show anything waiting to send, and keep trying ---
+const existingSession = readStoredSession();
+if (existingSession && existingSession.role !== "Admin") {
+    try {
+        applyAuthenticatedUser(existingSession, existingSession.email || getSavedEmail());
+    } catch (err) {
+        showScreen("pin", "Site Login", "Sign in with your email and password");
+    }
+} else {
+    showScreen("pin", "Site Login", "Sign in with your email and password");
+}
+
 updateQueueBanner();
 flushQueue();
 window.addEventListener("online", flushQueue);
