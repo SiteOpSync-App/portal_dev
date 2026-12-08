@@ -1,286 +1,370 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Site Portal</title>
-  <link rel="stylesheet" href="style.css" />
-  <script src="https://unpkg.com/html5-qrcode" defer></script>
-  <script src="config.js"></script>
-  <script src="invoice-pdf.js" defer></script>
-  <script src="app.js" defer></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SiteOpSync — Field Portal</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#090e1a">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="SiteOpSync">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=1.26.0">
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
-<body>
-  <div class="app-container">
-    <header class="app-header">
-      <div>
-        <h1 id="app-title">Site Login</h1>
-        <p id="app-subtitle">Sign in with your email and password</p>
-      </div>
-      <div id="user-pill" class="hidden"></div>
-    </header>
+<body data-title="{co} Site Portal" class="portal-body">
+    <div class="ambient-grid" aria-hidden="true"></div>
 
-    <div id="screen-backdrop" class="hidden" onclick="goUp()"></div>
-    <div class="queue-banner hidden"></div>
-    <div id="queue-note" class="hidden"></div>
-
-    <!-- Login Screen (Email + Password, Remembered Email + Not me) -->
-    <div id="pin-screen" class="screen-card">
-      <div class="section-kicker">
-        <span>Sign In</span>
-        <button type="button" id="not-me-btn" class="logout-btn hidden" onclick="clearSavedEmail()" style="padding: 4px 10px; font-size: 0.72rem;">Not me</button>
-      </div>
-
-      <label class="field" style="text-align: left;">
-        Email Address
-        <input type="email" id="login-email" autocomplete="username" placeholder="you@company.com" onkeydown="if(event.key==='Enter') document.getElementById('login-password').focus()" />
-      </label>
-
-      <label class="field" style="text-align: left;">
-        Password
-        <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter password" onkeydown="if(event.key==='Enter') submitLogin()" />
-      </label>
-
-      <div id="login-error" class="error-msg"></div>
-
-      <button type="button" class="qa-submit" onclick="submitLogin()">SIGN IN</button>
-      <button type="button" class="logout-btn" onclick="openFaq()">Help &amp; FAQ</button>
-      <button type="button" id="install-btn" class="logout-btn hidden">Install App</button>
-    </div>
-
-    <!-- Main Menu -->
-    <div id="menu-screen" class="screen-card hidden">
-      <button type="button" class="menu-card attend" onclick="openAttendance()">
-        <span data-icon="attendance"></span>
-        <span><b>Site Attendance</b><small>Check in or out</small></span>
-      </button>
-      <button type="button" class="menu-card qa" onclick="openQa()">
-        <span data-icon="qa"></span>
-        <span><b>Quality Assurance</b><small>Inspection report</small></span>
-      </button>
-      <button type="button" class="menu-card prog" onclick="openProgress()">
-        <span data-icon="progress"></span>
-        <span><b>Installation Progress</b><small>Tick stages, then QA</small></span>
-      </button>
-      <button type="button" class="menu-card diary" onclick="openDiary()">
-        <span data-icon="diary"></span>
-        <span><b>Daily Diary</b><small>Notes and photos for each job</small></span>
-      </button>
-      <button type="button" class="menu-card hrs" onclick="openHours()">
-        <span data-icon="hours"></span>
-        <span id="hrs-sub-wrap"><b>My Hours</b><small id="hrs-sub">View Hours &amp; Create Invoice</small></span>
-      </button>
-      <button type="button" class="back-btn hidden" onclick="logout()">Log out</button>
-    </div>
-
-    <!-- Scanner Screen -->
-    <div id="scanner-screen" class="screen-card hidden">
-      <p id="contractor-greeting" class="note-small"></p>
-      <div class="action-toggle">
-        <button type="button" id="btn-in" class="active" onclick="setAction('Check-In')">Check-In</button>
-        <button type="button" id="btn-out" onclick="setAction('Check-Out')">Check-Out</button>
-      </div>
-
-      <label class="noqr-toggle">
-        <input type="checkbox" id="no-qr-mode" onchange="toggleNoQrMode(this.checked)" />
-        <span>No QR code available (select site manually)</span>
-      </label>
-
-      <div id="qr-scan-wrap">
-        <div id="qr-reader"></div>
-      </div>
-
-      <div id="noqr-box" class="hidden">
-        <label class="field">
-          Site
-          <select id="noqr-site"></select>
-        </label>
-        <button type="button" id="noqr-submit-btn" class="qa-submit" onclick="submitNoQrAttendance()">CHECK IN AT SELECTED SITE</button>
-      </div>
-
-      <div id="status-card" class="hidden"><p id="status-text"></p></div>
-      <button type="button" id="retry-btn" class="logout-btn hidden" onclick="retryScan()">Scan Again</button>
-
-      <div id="confirm-box" class="hidden">
-        <button type="button" class="qa-submit" onclick="confirmCheckout()">Yes, Check-Out</button>
-        <button type="button" class="logout-btn" onclick="declineCheckout()">No, Cancel</button>
-      </div>
-
-      <div id="nocheckin-box" class="hidden">
-        <button type="button" class="qa-submit" onclick="confirmCheckIn()">Yes, Check-In</button>
-        <button type="button" class="logout-btn" onclick="showManualForm()">Forgot check-in (manual)</button>
-        <button type="button" class="logout-btn" onclick="declineCheckIn()">Cancel</button>
-      </div>
-
-      <div id="manual-form" class="hidden">
-        <label class="field">
-          Reason &amp; approximate check-in time
-          <textarea id="manual-comment" rows="3" maxlength="300" placeholder="e.g. Arrived around 07:30, phone battery died"></textarea>
-        </label>
-        <div id="manual-error" class="error-msg"></div>
-        <button type="button" class="qa-submit" onclick="submitManualCheckout()">Submit Manual Check-Out</button>
-        <button type="button" class="logout-btn" onclick="cancelManual()">Cancel</button>
-      </div>
-
-      <button type="button" class="hours-btn hidden" onclick="openHours()">My hours &amp; invoices</button>
-      <button type="button" class="back-btn hidden" onclick="backToMenu()">Back to Menu</button>
-    </div>
-
-    <!-- QA & Progress Screen -->
-    <div id="qa-screen" class="screen-card hidden">
-      <label class="field">Project <select id="qa-project"></select></label>
-      <label class="field">Installation <select id="qa-install"></select></label>
-      <label class="field">Report Type
-        <select id="qa-type">
-          <option value="">Select type...</option>
-          <option value="Windows">Windows</option>
-          <option value="Doors">Doors</option>
-          <option value="Curtain Walling">Curtain Walling</option>
-        </select>
-      </label>
-      <label class="field">Inspector <input type="text" id="qa-inspector" readonly /></label>
-      <label class="field">Date <input type="text" id="qa-date" readonly /></label>
-      <label class="field">Project No <input type="text" id="qa-projno" readonly /></label>
-      <label class="field">Address <input type="text" id="qa-address" readonly /></label>
-      <label class="field">Main Contractor <input type="text" id="qa-contractor" readonly /></label>
-      <label class="field">Installer <input type="text" id="qa-installer" readonly /></label>
-      <label class="field">Installation Ref <input type="text" id="qa-ref" maxlength="80" /></label>
-      <label class="field">Phase <input type="text" id="qa-phase" maxlength="40" /></label>
-      <label class="field">Elevation / Level <input type="text" id="qa-level" maxlength="60" /></label>
-      <label class="field">Drawings <input type="text" id="qa-drawings" maxlength="200" /></label>
-
-      <div id="qa-stages" class="hidden"></div>
-
-      <div id="qa-body">
-        <div id="qa-checks"></div>
-        <label class="field">Additional Notes
-          <textarea id="qa-extra" rows="3" maxlength="500"></textarea>
-        </label>
-        <label class="photo-drop" data-photo-drop>
-          <span class="photo-drop-icon" aria-hidden="true"></span>
-          <span>Add general photos</span>
-          <input type="file" id="qa-file" accept="image/*" multiple hidden />
-        </label>
-        <div id="qa-thumbs" class="thumbs"></div>
-        <div id="qa-msg" class="error-msg"></div>
-        <button type="button" class="logout-btn" onclick="saveQaDraft()">Save Draft</button>
-        <button type="button" class="qa-submit" onclick="submitQa()">Submit Inspection</button>
-      </div>
-
-      <button type="button" class="back-btn hidden" onclick="backToMenu()">Back to Menu</button>
-    </div>
-
-    <!-- Hours Screen -->
-    <div id="hours-screen" class="screen-card hidden">
-      <div class="week-bar">
-        <button type="button" onclick="shiftWeek(-1)">&larr; Prev</button>
-        <span id="week-label"></span>
-        <button type="button" onclick="shiftWeek(1)">Next &rarr;</button>
-      </div>
-      <table id="t-shifts" class="data-table"></table>
-      <p class="note-small">Total completed hours: <b id="hours-total">0h 00m</b></p>
-      <p id="hours-note" class="note-small"></p>
-      <div id="hours-msg" class="error-msg"></div>
-      <button type="button" id="btn-prepare" class="qa-submit" onclick="openInvoice()">Prepare Invoice</button>
-      <button type="button" id="btn-myinv" class="logout-btn" onclick="openMyInvoices()">My Invoices</button>
-      <button type="button" id="btn-details" class="logout-btn" onclick="openDetails()">My Details</button>
-      <button type="button" class="logout-btn" onclick="hoursBack()">Back</button>
-    </div>
-
-    <!-- Invoice Screen -->
-    <div id="invoice-screen" class="screen-card hidden">
-      <p id="inv-period" class="note-small"></p>
-      <table id="t-invoice" class="data-table"></table>
-      <p class="note-small">Total hours: <b id="inv-hours">0.00</b> | Total amount: <b id="inv-sum">&pound;0.00</b></p>
-      <div id="inv-msg" class="error-msg"></div>
-      <button type="button" class="qa-submit" onclick="submitInvoice()">Submit Invoice</button>
-      <button type="button" class="logout-btn" onclick="downloadInvoice()">Download PDF</button>
-      <button type="button" class="logout-btn" onclick="backToHours()">Back to Hours</button>
-    </div>
-
-    <!-- My Invoices Screen -->
-    <div id="invlist-screen" class="screen-card hidden">
-      <div id="invlist-summary" class="note-small hidden"></div>
-      <p id="invlist-note" class="note-small"></p>
-      <div id="invlist-msg" class="error-msg"></div>
-      <div id="invlist-body"></div>
-      <button type="button" class="logout-btn" onclick="backToHours()">Back to Hours</button>
-    </div>
-
-    <!-- My Details Screen -->
-    <div id="details-screen" class="screen-card hidden">
-      <label class="field">Business Name <input type="text" id="d-biz" maxlength="80" /></label>
-      <label class="field">Address <textarea id="d-addr" rows="2" maxlength="300"></textarea></label>
-      <label class="field">Company Reg No <input type="text" id="d-reg" maxlength="80" /></label>
-      <label class="field">VAT No <input type="text" id="d-vat" maxlength="80" /></label>
-      <label class="field">UTR (CIS) <input type="text" id="d-utr" maxlength="80" /></label>
-      <label class="field">Email <input type="email" id="d-email" maxlength="80" /></label>
-      <label class="field">Phone <input type="tel" id="d-phone" maxlength="80" /></label>
-      <label class="field">Payment Details <textarea id="d-pay" rows="3" maxlength="300"></textarea></label>
-      <div id="details-msg" class="error-msg"></div>
-      <button type="button" class="qa-submit" onclick="saveMyDetails()">Save Details</button>
-      <button type="button" class="logout-btn" onclick="backToHours()">Back to Hours</button>
-    </div>
-
-    <!-- Daily Diary Screen -->
-    <div id="diary-screen" class="screen-card hidden">
-      <div id="dy-list">
-        <div id="dy-cards"></div>
-        <div id="dy-add" class="hidden">
-          <label class="field">Add another project
-            <select id="dy-site"></select>
-          </label>
-          <button type="button" class="logout-btn" onclick="dyStartSelected()">Start Diary Entry</button>
+    <div class="app-container">
+        <!-- Top Sync & Brand Status Strip -->
+        <div class="status-strip">
+            <div class="sync-indicator">
+                <span class="pulse-dot" aria-hidden="true"></span>
+                <span class="sync-label">READY</span>
+                <span class="sep">&bull;</span>
+                <span class="mono" id="live-clock">--:--</span>
+            </div>
+            <span class="brand-badge">SiteOpSync</span>
         </div>
-        <button type="button" class="logout-btn" onclick="diaryBack()">Back</button>
-      </div>
 
-      <div id="dy-edit" class="hidden">
-        <h3 id="dy-title"></h3>
-        <p id="dy-meta" class="note-small"></p>
-        <label class="field">Work completed today
-          <textarea id="dy-notes" rows="4" maxlength="2000"></textarea>
-        </label>
+        <!-- Client Branded Header -->
+        <header class="app-header">
+            <div class="brand-row">
+                <img src="company%20logo1.png" alt="Company Logo" class="company-logo">
+                <div class="brand-meta">
+                    <div class="brand-title-line">
+                        <h1 id="app-title">Site Login</h1>
+                        <span class="verified-pill" data-company>Field Portal</span>
+                        <span id="user-pill" class="user-pill hidden"></span>
+                    </div>
+                    <p id="app-subtitle">Sign in with your email and password</p>
+                </div>
+            </div>
+        </header>
 
-        <div id="dy-btns-b">
-          <label class="photo-drop small" data-photo-drop>
-            <span class="photo-drop-icon" aria-hidden="true"></span>
-            <span>Add before photos <small id="dy-count-b"></small></span>
-            <input type="file" accept="image/*" multiple hidden data-sec="b" />
-          </label>
+        <p class="queue-banner hidden"></p>
+        <p id="queue-note" class="queue-note hidden"></p>
+
+        <!-- Dimmed Backdrop Blur Layer Behind Pop-Up Sub-Screens -->
+        <div id="screen-backdrop" class="screen-backdrop hidden" aria-hidden="true"></div>
+
+        <!-- Screen 1: Email & Password Login -->
+        <div id="pin-screen" class="screen-card">
+            <div class="section-kicker">
+                <span>Contractor &amp; Field Sign In</span>
+                <button type="button" id="not-me-btn" class="logout-btn hidden" onclick="clearSavedEmail()" style="width: auto; margin: 0; padding: 4px 10px; font-size: 0.72rem;">Not me</button>
+            </div>
+
+            <label class="field">
+                Email address
+                <input type="email" id="login-email" autocomplete="username" placeholder="you@company.com" onkeydown="if(event.key==='Enter') document.getElementById('login-password').focus()">
+            </label>
+
+            <label class="field">
+                Password
+                <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter your password" onkeydown="if(event.key==='Enter') submitLogin()">
+            </label>
+
+            <p id="login-error" class="error-msg"></p>
+            <button type="button" class="qa-submit" onclick="submitLogin()">SIGN IN</button>
+            <p class="note-small">Your session stays active on this device for 12 hours unless you tap <b>Log out</b>. Offline attendance scans are saved on your phone and sent automatically once you have signal.</p>
+            <button type="button" class="logout-btn hidden" id="install-btn">Install app on this phone</button>
+            <button type="button" class="logout-btn" onclick="openFaq()">Help &amp; FAQ</button>
         </div>
-        <div id="dy-thumbs-b" class="thumbs"></div>
 
-        <div id="dy-btns-a">
-          <label class="photo-drop small" data-photo-drop>
-            <span class="photo-drop-icon" aria-hidden="true"></span>
-            <span>Add after photos <small id="dy-count-a"></small></span>
-            <input type="file" accept="image/*" multiple hidden data-sec="a" />
-          </label>
+        <!-- Screen 2: Menu -->
+        <div id="menu-screen" class="screen-card hidden">
+            <div class="section-kicker">
+                <span>Field Operations</span>
+                <span class="mono" id="menu-role-tag">ACTIVE</span>
+            </div>
+            <button type="button" class="menu-card attend" onclick="openAttendance()">
+                <span class="menu-icon" data-icon="attendance" aria-hidden="true"></span>
+                <span class="menu-text">
+                    <strong>SITE ATTENDANCE</strong>
+                    <small>Log Site Check In / Out</small>
+                </span>
+                <span class="menu-chev" aria-hidden="true">&rsaquo;</span>
+            </button>
+            <button type="button" class="menu-card qa" onclick="openQa()">
+                <span class="menu-icon" data-icon="qa" aria-hidden="true"></span>
+                <span class="menu-text">
+                    <strong>QUALITY ASSURANCE</strong>
+                    <small>Record Site QA Inspection</small>
+                </span>
+                <span class="menu-chev" aria-hidden="true">&rsaquo;</span>
+            </button>
+            <button type="button" class="menu-card prog" onclick="openProgress()">
+                <span class="menu-icon" data-icon="progress" aria-hidden="true"></span>
+                <span class="menu-text">
+                    <strong>INSTALLATION PROGRESS</strong>
+                    <small>Tick stages, then QA inspection</small>
+                </span>
+                <span class="menu-chev" aria-hidden="true">&rsaquo;</span>
+            </button>
+            <button type="button" class="menu-card diary" onclick="openDiary()">
+                <span class="menu-icon" data-icon="diary" aria-hidden="true"></span>
+                <span class="menu-text">
+                    <strong>DAILY DIARY</strong>
+                    <small>Notes and before / after photos</small>
+                </span>
+                <span class="menu-chev" aria-hidden="true">&rsaquo;</span>
+            </button>
+            <button type="button" class="menu-card hrs" onclick="openHours()">
+                <span class="menu-icon" data-icon="hours" aria-hidden="true"></span>
+                <span class="menu-text">
+                    <strong>MY HOURS</strong>
+                    <small id="hrs-sub">View Hours &amp; Create Invoice</small>
+                </span>
+                <span class="menu-chev" aria-hidden="true">&rsaquo;</span>
+            </button>
+            <button type="button" class="logout-btn" onclick="logout()">Log out</button>
         </div>
-        <div id="dy-thumbs-a" class="thumbs"></div>
 
-        <div id="dy-msg" class="error-msg"></div>
-        <button type="button" id="dy-save" class="logout-btn" onclick="saveDiary(false)">Save Draft</button>
-        <button type="button" id="dy-submit" class="qa-submit" onclick="saveDiary(true)">Submit Diary</button>
-        <button type="button" id="dy-discard" class="logout-btn hidden" onclick="dyDiscard()">Discard Draft</button>
-        <button type="button" class="logout-btn" onclick="diaryBack()">Back to Diary List</button>
-      </div>
+        <!-- Screen 3: Quality Assurance inspection -->
+        <div id="qa-screen" class="screen-card hidden">
+            <div class="qa-section">
+                <h3>Site &amp; Inspector Details</h3>
+                <label class="field">Project<select id="qa-project"></select></label>
+                <label class="field">Project number<input id="qa-projno" readonly></label>
+                <label class="field">Address<input id="qa-address" readonly></label>
+                <label class="field">Main contractor<input id="qa-contractor" readonly></label>
+                <label class="field">Installer<input id="qa-installer" readonly></label>
+                <label class="field">Installation<select id="qa-install"><option value="">Select installation...</option></select></label>
+                <label class="field">Report type<select id="qa-type" disabled><option value="">Select report type...</option><option>Windows</option><option>Doors</option><option>Curtain Walling</option></select></label>
+                <label class="field">Reference<input id="qa-ref" maxlength="80" readonly></label>
+                <label class="field">Phase<input id="qa-phase" maxlength="40" readonly></label>
+                <label class="field">Elevation / level<input id="qa-level" maxlength="60" readonly></label>
+                <label class="field">Drawings<input id="qa-drawings" maxlength="200" readonly></label>
+                <div id="qa-stages" class="hidden"></div>
+                <label class="field">Inspector<input id="qa-inspector" readonly></label>
+                <label class="field">Date<input id="qa-date" readonly></label>
+            </div>
+            <div id="qa-body">
+                <div class="qa-section">
+                    <h3>QA Checks</h3>
+                    <div id="qa-checks"></div>
+                </div>
+                <div class="qa-section">
+                    <h3>Additional information (optional)</h3>
+                    <label class="field">Anything else to record?<textarea id="qa-extra" rows="3" maxlength="500" placeholder="Extra notes about the site or the work"></textarea></label>
+                    <label class="photo-drop" data-photo-drop>
+                        <span class="photo-drop-icon" aria-hidden="true"></span>
+                        <span>Add extra photos (optional)</span>
+                        <input type="file" id="qa-file" accept="image/*" multiple hidden>
+                    </label>
+                    <div id="qa-thumbs" class="thumbs"></div>
+                </div>
+                <p id="qa-msg" class="error-msg"></p>
+                <button type="button" class="qa-submit" onclick="submitQa()">SUBMIT INSPECTION REPORT</button>
+                <button type="button" class="qa-draft" onclick="saveQaDraft()">Save Draft</button>
+            </div>
+            <button type="button" class="logout-btn back-btn" onclick="backToMenu()">&larr; Back to menu</button>
+            <button type="button" class="logout-btn" onclick="logout()">Log out</button>
+        </div>
+
+        <!-- Screen: Daily diary -->
+        <div id="diary-screen" class="screen-card hidden">
+            <div id="dy-list">
+                <p class="note-small">One entry per job each day. The jobs you check in at appear here automatically. Save a draft with your before photos, then add your after photos later and submit.</p>
+                <div id="dy-cards"></div>
+                <div id="dy-add" class="qa-section hidden">
+                    <label class="field">Another project<select id="dy-site"></select></label>
+                    <button type="button" class="qa-draft" onclick="dyStartSelected()">Start an entry</button>
+                </div>
+            </div>
+            <div id="dy-edit" class="hidden">
+                <div>
+                    <h3 id="dy-title"></h3>
+                    <p id="dy-meta" class="note-small"></p>
+                </div>
+                <label class="field">What was done today<textarea id="dy-notes" rows="5" maxlength="1000" placeholder="Describe the work you did on this job today"></textarea></label>
+                <div class="qa-section">
+                    <h3>Before photos <small id="dy-count-b"></small></h3>
+                    <div class="dy-photo-btns" id="dy-btns-b">
+                        <label><span class="dy-btn-icon" data-icon="camera" aria-hidden="true"></span>Camera<input type="file" accept="image/*" capture="environment" hidden data-sec="b"></label>
+                        <label><span class="dy-btn-icon" data-icon="gallery" aria-hidden="true"></span>Gallery<input type="file" accept="image/*" multiple hidden data-sec="b"></label>
+                    </div>
+                    <div id="dy-thumbs-b" class="thumbs"></div>
+                </div>
+                <div class="qa-section">
+                    <h3>After photos <small id="dy-count-a"></small></h3>
+                    <div class="dy-photo-btns" id="dy-btns-a">
+                        <label><span class="dy-btn-icon" data-icon="camera" aria-hidden="true"></span>Camera<input type="file" accept="image/*" capture="environment" hidden data-sec="a"></label>
+                        <label><span class="dy-btn-icon" data-icon="gallery" aria-hidden="true"></span>Gallery<input type="file" accept="image/*" multiple hidden data-sec="a"></label>
+                    </div>
+                    <div id="dy-thumbs-a" class="thumbs"></div>
+                </div>
+                <p id="dy-msg" class="error-msg"></p>
+                <button type="button" class="qa-draft" id="dy-save" onclick="saveDiary(false)">Save draft</button>
+                <button type="button" class="qa-submit" id="dy-submit" onclick="saveDiary(true)">SUBMIT DIARY</button>
+                <button type="button" class="logout-btn" id="dy-discard" onclick="dyDiscard()">Delete this draft</button>
+                <button type="button" class="logout-btn" onclick="diaryBack()">&larr; Back to my diary</button>
+            </div>
+            <button type="button" class="logout-btn" onclick="logout()">Log out</button>
+        </div>
+
+        <!-- Screen: My hours -->
+        <div id="hours-screen" class="screen-card hidden">
+            <div class="week-nav">
+                <button type="button" onclick="shiftWeek(-1)">&larr;</button>
+                <strong id="week-label" class="mono"></strong>
+                <button type="button" onclick="shiftWeek(1)">&rarr;</button>
+            </div>
+            <p id="hours-msg" class="error-msg"></p>
+            <table id="t-shifts" class="mini"></table>
+            <p id="hours-note" class="note-small"></p>
+            <div class="total-bar">Total hours: <b id="hours-total" class="mono">0h 00m</b></div>
+            <button type="button" class="qa-submit hidden" id="btn-prepare" onclick="openInvoice()">PREPARE INVOICE</button>
+            <button type="button" class="qa-draft hidden" id="btn-myinv" onclick="openMyInvoices()">My invoices</button>
+            <button type="button" class="logout-btn hidden" id="btn-details" onclick="openDetails()">My invoice details</button>
+            <button type="button" class="logout-btn" onclick="hoursBack()">&larr; Back</button>
+            <button type="button" class="logout-btn" onclick="logout()">Log out</button>
+        </div>
+
+        <!-- Screen: My details -->
+        <div id="details-screen" class="screen-card hidden">
+            <p class="note-small">These details appear on your invoices. To change your name, password or access, ask an admin.</p>
+            <label class="field">Business name<input id="d-biz" maxlength="80"></label>
+            <label class="field">Address<textarea id="d-addr" rows="2" maxlength="300"></textarea></label>
+            <label class="field">Company reg. number<input id="d-reg" maxlength="80"></label>
+            <label class="field">VAT number<input id="d-vat" maxlength="80"></label>
+            <label class="field">UTR (CIS)<input id="d-utr" maxlength="80"></label>
+            <label class="field">Email<input id="d-email" type="email" maxlength="80"></label>
+            <label class="field">Phone<input id="d-phone" type="tel" maxlength="80"></label>
+            <label class="field">Payment details (shown on invoices)<textarea id="d-pay" rows="2" maxlength="300"></textarea></label>
+            <p id="details-msg" class="error-msg"></p>
+            <button type="button" class="qa-submit" onclick="saveMyDetails()">SAVE</button>
+            <button type="button" class="logout-btn" onclick="backToHours()">&larr; Back to hours</button>
+        </div>
+
+        <!-- Screen: My invoices -->
+        <div id="invlist-screen" class="screen-card hidden">
+            <p id="invlist-msg" class="error-msg"></p>
+            <div id="invlist-summary" class="total-bar hidden"></div>
+            <p id="invlist-note" class="note-small"></p>
+            <div id="invlist-body"></div>
+            <button type="button" class="logout-btn" onclick="backToHours()">&larr; Back to hours</button>
+        </div>
+
+        <!-- Screen: Help & FAQ -->
+        <div id="faq-screen" class="screen-card hidden faq">
+            <details><summary>Am I being tracked all the time?</summary>
+                <p>No. Your phone's location is only read at the moment you scan a site QR code to check in or out (or send a manual check-out). The app doesn't follow you in the background and can't see where you go the rest of the time.</p></details>
+            <details><summary>What information is recorded?</summary>
+                <p>Your name, the site, your check-in and check-out times, and how far you were from the site when you scanned, with a map link to that spot. If you use them, it also keeps the QA reports and photos you submit and the invoices you create. If a scan fails (for example you were too far from the site), the attempt is recorded so admins can see it. Failed password attempts aren't stored.</p></details>
+            <details><summary>Who can see my information?</summary>
+                <p>Admins at <span data-company>the company</span>. Other contractors can't see your hours, reports or invoices.</p></details>
+            <details><summary>Is my data secure?</summary>
+                <p>Records are kept in a private Google Sheet and Drive folder that only authorised people can open, and the app connects over an encrypted connection. Your session stays active on this device for 12 hours unless you tap <b>Log out</b>, which ends the session immediately. Keep your password private and tell an admin if you think it has been shared.</p></details>
+            <details><summary>How long is my information kept?</summary>
+                <p>Hours records are kept so you can be paid and for the company's accounts. If you'd like to know exactly how long, or want something corrected, ask your admin.</p></details>
+            <details><summary>Why does the app want my camera and location?</summary>
+                <p>The camera is used to scan the site QR code and to take QA photos. Location is used to confirm you're at the site when you scan. They're only used when you do those things.</p></details>
+            <details><summary>What if I have no signal on site?</summary>
+                <p>Sign in once while you have signal so your 12-hour session is active on this phone. Scan as normal and the app saves it on your phone, then sends it automatically when you're back online within 24 hours.</p></details>
+            <details><summary>I forgot to check in or out</summary>
+                <p>Forgot to check in: scan the site code with Check Out selected and choose "I forgot to check in", then add your start time and reason. Forgot to check out: the app closes your shift at 23:00 and an admin will correct it. Those hours aren't counted on invoices until they have.</p></details>
+            <details><summary>Invoices: who sees them?</summary>
+                <p>You choose your own rate for each day. Submitted invoices can be seen by admins, and you can download a PDF of each one from My Hours. If invoicing isn't switched on for you, ask your admin.</p></details>
+            <details><summary>Can I put this on my phone's home screen?</summary>
+                <p>Yes, it works like an app. On Android (Chrome): tap the three dots, then "Install app" (or "Add to Home screen"). On iPhone (Safari): tap the Share button, then "Add to Home Screen". Open it once with signal first.</p></details>
+            <details><summary>I've forgotten my password or want a new one</summary>
+                <p>Ask your admin. They can set a new password for you.</p></details>
+            <button type="button" class="logout-btn" onclick="closeFaq()">&larr; Back</button>
+        </div>
+
+        <!-- Screen: Invoice -->
+        <div id="invoice-screen" class="screen-card hidden">
+            <p id="inv-period" class="note-small"></p>
+            <table id="t-invoice" class="mini"></table>
+            <div class="total-bar">Total hours: <b id="inv-hours" class="mono">0.00</b><br>Total sum: <b id="inv-sum" class="mono">&pound;0.00</b></div>
+            <p id="inv-msg" class="error-msg"></p>
+            <button type="button" class="qa-submit" onclick="submitInvoice()">CONFIRM &amp; SUBMIT INVOICE</button>
+            <button type="button" class="qa-draft" onclick="downloadInvoice()">Download PDF</button>
+            <button type="button" class="logout-btn" onclick="backToHours()">&larr; Back to hours</button>
+        </div>
+
+        <!-- Screen 4: Action Selection & Scanner -->
+        <div id="scanner-screen" class="screen-card hidden">
+            <div class="user-badge">
+                <span id="contractor-greeting">Signed In</span>
+            </div>
+            <div class="action-toggle">
+                <button type="button" id="btn-in" class="toggle-btn active" onclick="setAction('Check-In')">Check In</button>
+                <button type="button" id="btn-out" class="toggle-btn" onclick="setAction('Check-Out')">Check Out</button>
+            </div>
+            <label class="noqr-toggle">
+                <input type="checkbox" id="no-qr-mode" onchange="toggleNoQrMode(this.checked)">
+                <span>No QR code on site? Select site manually (GPS checked)</span>
+            </label>
+            <div id="qr-scan-wrap">
+                <p class="scan-instructions">Align site QR code inside frame</p>
+                <div id="qr-reader"></div>
+            </div>
+            <div id="noqr-box" class="manual-form hidden">
+                <label class="field">Select site
+                    <select id="noqr-site"></select>
+                </label>
+                <button type="button" class="qa-submit" id="noqr-submit-btn" onclick="submitNoQrAttendance()">CHECK IN AT SELECTED SITE</button>
+            </div>
+            <div id="status-card" class="status-card hidden">
+                <p id="status-text">Processing...</p>
+            </div>
+            <div id="confirm-box" class="confirm-box hidden">
+                <button type="button" class="confirm-yes" onclick="confirmCheckout()">Yes, check out</button>
+                <button type="button" class="confirm-no" onclick="declineCheckout()">No</button>
+            </div>
+            <div id="nocheckin-box" class="confirm-box hidden">
+                <button type="button" class="confirm-yes" onclick="confirmCheckIn()">Yes, check in</button>
+                <button type="button" class="confirm-no" onclick="declineCheckIn()">No</button>
+                <button type="button" class="forgot-btn" onclick="showManualForm()">I forgot to check in: check out anyway</button>
+            </div>
+            <div id="manual-form" class="manual-form hidden">
+                <p class="manual-title">Forgot to check in?</p>
+                <label for="manual-comment">Please provide your check-in time and the reason you didn't check in (required)</label>
+                <textarea id="manual-comment" rows="4" maxlength="300" placeholder="e.g. Arrived at 7:30, forgot to scan the QR code"></textarea>
+                <p class="manual-note">This will be recorded as a manual entry, not a scanned check-in.</p>
+                <p id="manual-error" class="error-msg"></p>
+                <div class="confirm-box">
+                    <button type="button" class="confirm-yes" onclick="submitManualCheckout()">Submit check-out</button>
+                    <button type="button" class="confirm-no" onclick="cancelManual()">Cancel</button>
+                </div>
+            </div>
+            <button type="button" id="retry-btn" class="retry-btn hidden" onclick="retryScan()">Try again</button>
+            <button type="button" class="logout-btn hours-btn hidden" onclick="openHours()">My hours &amp; invoices</button>
+            <button type="button" class="logout-btn back-btn" onclick="backToMenu()">&larr; Back to menu</button>
+            <button type="button" class="logout-btn" onclick="logout()">Log out</button>
+        </div>
+
+        <footer class="app-footer">
+            <p>&copy; <span id="footer-year">2026</span> SiteOpSync&trade;. All rights reserved.</p>
+            <p class="credit"><span data-company>SiteOpSync</span> &middot; Powered by SiteOpSync | Karl Harris</p>
+            <p class="credit mono" id="version-line"></p>
+        </footer>
     </div>
 
-    <!-- FAQ Screen -->
-    <div id="faq-screen" class="screen-card hidden">
-      <p class="note-small">Sign in with your active account email and password. Sessions last up to 12 hours on this device unless you tap <b>Log out</b>.</p>
-      <p class="note-small">If your email is pre-filled and you are not that user, tap <b>Not me</b> to switch accounts.</p>
-      <button type="button" class="logout-btn" onclick="closeFaq()">Back to Sign In</button>
-    </div>
+    <nav id="bottom-nav" class="bottom-nav hidden"></nav>
 
-    <footer class="app-footer">
-      <div>&copy; <span id="footer-year"></span> i-glazeltd. All rights reserved.</div>
-      <div id="version-line"></div>
-    </footer>
-  </div>
-
-  <nav id="bottom-nav" class="bottom-nav hidden"></nav>
+    <script>
+        (function tickClock() {
+            const el = document.getElementById("live-clock");
+            const upd = () => {
+                if (!el) return;
+                const d = new Date();
+                el.textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+            };
+            upd();
+            setInterval(upd, 15000);
+        })();
+    </script>
+    <script src="config.js?v=1.26.0"></script>
+    <script src="branding.js?v=1.26.0"></script>
+    <script src="invoice.js?v=1.26.0"></script>
+    <script src="app.js?v=1.26.0"></script>
 </body>
 </html>
