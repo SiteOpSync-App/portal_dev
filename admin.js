@@ -238,6 +238,13 @@ const locCell = (v, row) => `In ${locBit(v[7], v[8], row, "in")}<br>Out ${locBit
 const toLocal = (s) => /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(s) ? s.replace(" ", "T") : "";
 const mins = (a, b) => (toLocal(a) && toLocal(b)) ? Math.round((new Date(toLocal(b)) - new Date(toLocal(a))) / 60000) : null;
 const hm = (m) => m === null ? "" : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+const methodOf = (v) => v[14] || (String(v[12] || "").indexOf("[Manual site selection - No QR]") >= 0 ? "Dropdown" : "QR");
+function methodPill(v) {
+    const m = methodOf(v);
+    if (m === "Dropdown") return '<span class="pill warn">Dropdown</span>';
+    if (m === "Admin") return '<span class="pill none">Admin</span>';
+    return '<span class="pill">QR</span>';
+}
 
 function visibleLogs() {
     const emp = ($("f-emp") ? $("f-emp").value : "").trim().toLowerCase();
@@ -271,11 +278,11 @@ function renderHours() {
         const st = statusOf(v), cls = st === "FAILED" ? "failed" : st === "MANUAL" ? "manual" : "";
         const note = [v[6], v[12]].filter(Boolean).join(" | ");
         return `<tr class="${cls}"><td>${dmy(day)}</td><td>${esc(v[1])}</td><td>${esc(v[4] || v[3])}</td>` +
-               `<td>${esc(dmy(v[0]))}</td><td>${v[9] ? esc(dmy(v[9])) : openPill(v)}</td><td>${hm(m)}</td><td>${locCell(v, r.row)}</td><td>${esc(st)}</td><td>${esc(note)}</td><td>${esc(dmyAll(v[13]))}</td>` +
+               `<td>${esc(dmy(v[0]))}</td><td>${v[9] ? esc(dmy(v[9])) : openPill(v)}</td><td>${hm(m)}</td><td>${locCell(v, r.row)}</td><td>${methodPill(v)}</td><td>${esc(st)}</td><td>${esc(note)}</td><td>${esc(dmyAll(v[13]))}</td>` +
                `<td class="act"><button class="small" onclick="editLog(${r.row})">Edit</button>` +
                `<button class="small danger" onclick="delLog(${r.row})">Delete</button></td></tr>`;
     }).join("");
-    $("t-hours").innerHTML = `<tr><th>Date</th><th>Employee</th><th>Site</th><th>In</th><th>Out</th><th>Hours</th><th>Location</th><th>Status</th><th>Notes</th><th>Admin comment</th><th></th></tr>${body}`;
+    $("t-hours").innerHTML = `<tr><th>Date</th><th>Employee</th><th>Site</th><th>In</th><th>Out</th><th>Hours</th><th>Location</th><th>Method</th><th>Status</th><th>Notes</th><th>Admin comment</th><th></th></tr>${body}`;
     const onNow = rows.filter((r) => isOnSite(r.v)).length;
     if ($("summary")) {
         $("summary").innerHTML = (onNow ? `<span class="chip"><span class="dot"></span>${onNow} on site now</span>` : "") +
@@ -317,11 +324,11 @@ async function delLog(row) {
 
 function exportCsv() {
     const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
-    const lines = [["Date", "Employee", "Site", "In", "Out", "Hours", "In Distance", "In Map", "Out Distance", "Out Map", "Status", "Notes", "Admin Comment"].join(",")];
+    const lines = [["Date", "Employee", "Site", "In", "Out", "Hours", "In Distance", "In Map", "Out Distance", "Out Map", "Method", "Status", "Notes", "Admin Comment"].join(",")];
     visibleLogs().forEach((r) => {
         const v = r.v, m = mins(v[0], v[9]);
         const day = (String(v[0] || "").match(/^\d{4}-\d\d-\d\d/) || String(v[9] || "").match(/^\d{4}-\d\d-\d\d/) || [""])[0];
-        lines.push([dmy(day), v[1], v[4] || v[3], dmy(v[0]), dmy(v[9]), m === null ? "" : (m / 60).toFixed(2), v[7], v[8], v[10], v[11], statusOf(v), [v[6], v[12]].filter(Boolean).join(" | "), dmyAll(v[13])].map(q).join(","));
+        lines.push([dmy(day), v[1], v[4] || v[3], dmy(v[0]), dmy(v[9]), m === null ? "" : (m / 60).toFixed(2), v[7], v[8], v[10], v[11], methodOf(v), statusOf(v), [v[6], v[12]].filter(Boolean).join(" | "), dmyAll(v[13])].map(q).join(","));
     });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
