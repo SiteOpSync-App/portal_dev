@@ -74,6 +74,10 @@ body.admin-body {
     min-width: 0;
 }
 
+.brand-group > div {
+    min-width: 0;
+}
+
 .company-logo {
     width: 44px;
     height: 44px;
@@ -112,6 +116,7 @@ h1 {
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    min-width: 0;
 }
 
 .sub {
@@ -280,6 +285,12 @@ select:focus,
 textarea:focus {
     outline: none;
     border-color: var(--accent-sky);
+}
+
+button:focus-visible,
+a:focus-visible {
+    outline: 2px solid var(--accent-sky);
+    outline-offset: 2px;
 }
 
 .inline,
@@ -806,5 +817,27 @@ dialog.app-dialog::backdrop {
     .dpill {
         font-size: 0.62rem;
         padding: 2px 4px;
+    }
+}
+
+@media print {
+    body.admin-body {
+        background: #ffffff;
+        color: #000000;
+    }
+
+    .ambient-grid,
+    .top,
+    .tabs,
+    .actions,
+    .app-footer {
+        display: none !important;
+    }
+
+    .card {
+        background: #ffffff;
+        border: none;
+        box-shadow: none;
+        padding: 0;
     }
 }
