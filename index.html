@@ -52,25 +52,59 @@
         <!-- Dimmed Backdrop Blur Layer Behind Pop-Up Sub-Screens -->
         <div id="screen-backdrop" class="screen-backdrop hidden" aria-hidden="true"></div>
 
-        <!-- Screen 1: Email & Password Login -->
+        <!-- Screen 1: Email & Password Login + First-Time / Forgot Password -->
         <div id="pin-screen" class="screen-card">
             <div class="section-kicker">
-                <span>Contractor &amp; Field Sign In</span>
+                <span id="login-kicker">Contractor &amp; Field Sign In</span>
                 <button type="button" id="not-me-btn" class="logout-btn hidden" onclick="clearSavedEmail()" style="width: auto; margin: 0; padding: 4px 10px; font-size: 0.72rem;">Not me</button>
             </div>
 
-            <label class="field">
-                Email address
-                <input type="email" id="login-email" autocomplete="username" placeholder="you@company.com" onkeydown="if(event.key==='Enter') document.getElementById('login-password').focus()">
-            </label>
+            <!-- Standard Sign-In Box -->
+            <div id="login-box">
+                <label class="field">
+                    Email address
+                    <input type="email" id="login-email" autocomplete="username" placeholder="you@company.com" onkeydown="if(event.key==='Enter') document.getElementById('login-password').focus()">
+                </label>
 
-            <label class="field">
-                Password
-                <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter your password" onkeydown="if(event.key==='Enter') submitLogin()">
-            </label>
+                <label class="field">
+                    Password
+                    <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter your password" onkeydown="if(event.key==='Enter') submitLogin()">
+                </label>
 
-            <p id="login-error" class="error-msg"></p>
-            <button type="button" class="qa-submit" onclick="submitLogin()">SIGN IN</button>
+                <p id="login-error" class="error-msg"></p>
+                <button type="button" class="qa-submit" onclick="submitLogin()">SIGN IN</button>
+                <button type="button" class="logout-btn" onclick="openForgotPassword()">First time signing in or forgot password?</button>
+            </div>
+
+            <!-- Forgot / First-Time Set Password Box -->
+            <div id="forgot-box" class="hidden">
+                <p class="note-small" id="forgot-intro">Enter your registered email address and we'll email you a 6-digit code to set or reset your password.</p>
+
+                <label class="field">
+                    Email address
+                    <input type="email" id="forgot-email" autocomplete="username" placeholder="you@company.com" onkeydown="if(event.key==='Enter') requestPasswordReset()">
+                </label>
+
+                <button type="button" class="qa-draft" id="forgot-send-btn" onclick="requestPasswordReset()">Send 6-digit code</button>
+
+                <div id="forgot-step2" class="hidden" style="margin-top: 12px;">
+                    <label class="field">
+                        6-digit email code
+                        <input type="text" id="forgot-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" onkeydown="if(event.key==='Enter') document.getElementById('forgot-new-pass').focus()">
+                    </label>
+
+                    <label class="field">
+                        New password (6+ characters)
+                        <input type="password" id="forgot-new-pass" autocomplete="new-password" placeholder="Choose a password" onkeydown="if(event.key==='Enter') submitPasswordReset()">
+                    </label>
+
+                    <button type="button" class="qa-submit" onclick="submitPasswordReset()">SET PASSWORD &amp; CONTINUE</button>
+                </div>
+
+                <p id="forgot-msg" class="error-msg"></p>
+                <button type="button" class="logout-btn" onclick="closeForgotPassword()">&larr; Back to sign in</button>
+            </div>
+
             <p class="note-small">Your session stays active on this device for 12 hours unless you tap <b>Log out</b>. Offline attendance scans are saved on your phone and sent automatically once you have signal.</p>
             <button type="button" class="logout-btn hidden" id="install-btn">Install app on this phone</button>
             <button type="button" class="logout-btn" onclick="openFaq()">Help &amp; FAQ</button>
@@ -273,8 +307,8 @@
                 <p>You choose your own rate for each day. Submitted invoices can be seen by admins, and you can download a PDF of each one from My Hours. If invoicing isn't switched on for you, ask your admin.</p></details>
             <details><summary>Can I put this on my phone's home screen?</summary>
                 <p>Yes, it works like an app. On Android (Chrome): tap the three dots, then "Install app" (or "Add to Home screen"). On iPhone (Safari): tap the Share button, then "Add to Home Screen". Open it once with signal first.</p></details>
-            <details><summary>I've forgotten my password or want a new one</summary>
-                <p>Ask your admin. They can set a new password for you.</p></details>
+            <details><summary>First time signing in or forgotten password?</summary>
+                <p>Tap <b>First time signing in or forgot password?</b> on the sign-in screen, enter your email address, and tap <b>Send 6-digit code</b>. Enter the code from your email along with your new password (at least 6 characters, or 8 for admins).</p></details>
             <button type="button" class="logout-btn" onclick="closeFaq()">&larr; Back</button>
         </div>
 
