@@ -6,10 +6,20 @@
     window.CO_SHORT = c.shortName || window.CO;
     window.LOGO_FILE = c.logo || "company logo1.png";
 
+    function safeLogoUrl(file) {
+        const raw = String(file || "company logo1.png");
+        try {
+            return encodeURI(decodeURI(raw));
+        } catch (err) {
+            return encodeURI(raw);
+        }
+    }
+
     function run() {
         document.title = (document.body.dataset.title || "{co}").replace("{co}", window.CO_SHORT);
+        const logoSrc = safeLogoUrl(window.LOGO_FILE);
         document.querySelectorAll("img.company-logo, img.logo").forEach(function (i) {
-            i.src = encodeURI(window.LOGO_FILE);
+            i.src = logoSrc;
             i.alt = window.CO;
         });
         document.querySelectorAll("[data-company]").forEach(function (e) {
@@ -25,5 +35,7 @@
             document.body.appendChild(r);
         }
     }
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run);
+    else run();
 })();
