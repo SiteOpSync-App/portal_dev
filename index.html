@@ -56,7 +56,6 @@
         <div id="pin-screen" class="screen-card">
             <div class="section-kicker">
                 <span id="login-kicker">Contractor &amp; Field Sign In</span>
-                <button type="button" id="not-me-btn" class="logout-btn hidden" onclick="clearSavedEmail()" style="width: auto; margin: 0; padding: 4px 10px; font-size: 0.72rem;">Not me</button>
             </div>
 
             <!-- Standard Sign-In Box -->
@@ -65,6 +64,10 @@
                     Email address
                     <input type="email" id="login-email" autocomplete="username" placeholder="you@company.com" onkeydown="if(event.key==='Enter') document.getElementById('login-password').focus()">
                 </label>
+
+                <div id="not-me-wrap" class="hidden" style="text-align: right; margin-top: -4px; margin-bottom: 10px;">
+                    <button type="button" onclick="clearSavedEmail()" style="background: none; border: none; padding: 0; color: inherit; opacity: 0.75; font-size: 0.82rem; text-decoration: underline; cursor: pointer;">Not me</button>
+                </div>
 
                 <label class="field">
                     Password
