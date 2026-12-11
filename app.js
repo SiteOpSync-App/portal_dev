@@ -1423,6 +1423,7 @@ async function submitInvoice() {
 }
 
 function downloadInvoice() {
+    if (typeof printInvoice !== "function") return;
     const inv = lastInvoice || Object.assign(
         { id: "", contractor: userName, from: hoursData.from, to: hoursData.to, submitted: "", details: hoursData.details || {} }, invoiceFromScreen());
     printInvoice(inv);
@@ -1518,7 +1519,10 @@ async function openMyInvoices() {
     }
 }
 
-function downloadMyInvoice(i) { printInvoice(myInvoices[i]); }
+function downloadMyInvoice(i) {
+    if (typeof printInvoice !== "function") return;
+    printInvoice(myInvoices[i]);
+}
 
 function updateHoursLabels() {
     const sub = document.getElementById("hrs-sub");
