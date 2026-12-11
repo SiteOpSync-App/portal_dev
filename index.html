@@ -114,6 +114,7 @@
             <p class="note-small">Your session stays active on this device for 12 hours unless you tap <b>Log out</b>. Offline attendance scans are saved on your phone and sent automatically once you have signal.</p>
             <button type="button" class="logout-btn hidden" id="install-btn">Install app on this phone</button>
             <button type="button" class="logout-btn" onclick="openFaq()">Help &amp; FAQ</button>
+            <button type="button" class="logout-btn" onclick="location.href='admin.html'">Admin dashboard</button>
         </div>
 
         <!-- Screen 2: Menu -->
@@ -391,7 +392,10 @@
     <nav id="bottom-nav" class="bottom-nav hidden"></nav>
 
     <script>
-        (function tickClock() {
+        (function initShell() {
+            const yrEl = document.getElementById("footer-year");
+            if (yrEl) yrEl.textContent = new Date().getFullYear();
+
             const el = document.getElementById("live-clock");
             const upd = () => {
                 if (!el) return;
@@ -400,6 +404,10 @@
             };
             upd();
             setInterval(upd, 15000);
+
+            if ("serviceWorker" in navigator) {
+                navigator.serviceWorker.register("sw.js?v=1.26.0").catch(() => {});
+            }
         })();
     </script>
     <script src="config.js?v=1.26.0"></script>
