@@ -439,6 +439,12 @@
         </form>
     </dialog>
 
+    <script>
+        (function setYear() {
+            const yr = document.getElementById("yr");
+            if (yr) yr.textContent = new Date().getFullYear();
+        })();
+    </script>
     <script src="config.js?v=1.26.0"></script>
     <script src="branding.js?v=1.26.0"></script>
     <script src="invoice.js?v=1.26.0"></script>
