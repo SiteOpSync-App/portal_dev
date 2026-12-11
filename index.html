@@ -52,7 +52,7 @@
         <!-- Dimmed Backdrop Blur Layer Behind Pop-Up Sub-Screens -->
         <div id="screen-backdrop" class="screen-backdrop hidden" aria-hidden="true"></div>
 
-        <!-- Screen 1: Email & Password Login + First-Time / Forgot Password -->
+        <!-- Screen 1: Email & Password Login + Forgot Password -->
         <div id="pin-screen" class="screen-card">
             <div class="section-kicker">
                 <span id="login-kicker">Contractor &amp; Field Sign In</span>
@@ -71,14 +71,17 @@
                     <input type="password" id="login-password" autocomplete="current-password" placeholder="Enter your password" onkeydown="if(event.key==='Enter') submitLogin()">
                 </label>
 
+                <div style="text-align: right; margin-top: -4px; margin-bottom: 10px;">
+                    <button type="button" onclick="openForgotPassword()" style="background: none; border: none; padding: 0; color: inherit; opacity: 0.75; font-size: 0.82rem; text-decoration: underline; cursor: pointer;">Forgot password?</button>
+                </div>
+
                 <p id="login-error" class="error-msg"></p>
                 <button type="button" class="qa-submit" onclick="submitLogin()">SIGN IN</button>
-                <button type="button" class="logout-btn" onclick="openForgotPassword()">First time signing in or forgot password?</button>
             </div>
 
-            <!-- Forgot / First-Time Set Password Box -->
+            <!-- Forgot Password Box -->
             <div id="forgot-box" class="hidden">
-                <p class="note-small" id="forgot-intro">Enter your registered email address and we'll email you a 6-digit code to set or reset your password.</p>
+                <p class="note-small" id="forgot-intro">Enter your registered email address and we'll email you a 6-digit code to reset your password.</p>
 
                 <label class="field">
                     Email address
@@ -307,8 +310,8 @@
                 <p>You choose your own rate for each day. Submitted invoices can be seen by admins, and you can download a PDF of each one from My Hours. If invoicing isn't switched on for you, ask your admin.</p></details>
             <details><summary>Can I put this on my phone's home screen?</summary>
                 <p>Yes, it works like an app. On Android (Chrome): tap the three dots, then "Install app" (or "Add to Home screen"). On iPhone (Safari): tap the Share button, then "Add to Home Screen". Open it once with signal first.</p></details>
-            <details><summary>First time signing in or forgotten password?</summary>
-                <p>Tap <b>First time signing in or forgot password?</b> on the sign-in screen, enter your email address, and tap <b>Send 6-digit code</b>. Enter the code from your email along with your new password (at least 6 characters, or 8 for admins).</p></details>
+            <details><summary>I've forgotten my password or want a new one</summary>
+                <p>Tap <b>Forgot password?</b> below the password field, enter your email address, and tap <b>Send 6-digit code</b>. Enter the code from your email along with your new password.</p></details>
             <button type="button" class="logout-btn" onclick="closeFaq()">&larr; Back</button>
         </div>
 
