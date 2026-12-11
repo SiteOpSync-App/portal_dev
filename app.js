@@ -154,26 +154,32 @@ function saveEmailToDevice(email) {
     } catch (err) {}
 }
 
+function syncNotMeVisibility() {
+    const emailEl = document.getElementById("login-email");
+    const wrap = document.getElementById("not-me-wrap");
+    if (!emailEl || !wrap) return;
+    const hasVal = !!emailEl.value.trim();
+    wrap.classList.toggle("hidden", !hasVal);
+}
+
 function clearSavedEmail() {
     try { localStorage.removeItem(SAVED_EMAIL_KEY); } catch (err) {}
     const emailEl = document.getElementById("login-email");
     const passEl = document.getElementById("login-password");
-    const notMeBtn = document.getElementById("not-me-btn");
     const errEl = document.getElementById("login-error") || document.getElementById("pin-error");
     if (emailEl) { emailEl.value = ""; emailEl.focus(); }
     if (passEl) passEl.value = "";
-    if (notMeBtn) notMeBtn.classList.add("hidden");
+    syncNotMeVisibility();
     if (errEl) errEl.innerText = "";
 }
 
 function hydrateLoginForm() {
     const emailEl = document.getElementById("login-email");
     const passEl = document.getElementById("login-password");
-    const notMeBtn = document.getElementById("not-me-btn");
     const saved = getSavedEmail();
     if (emailEl) {
         emailEl.value = saved;
-        if (notMeBtn) notMeBtn.classList.toggle("hidden", !saved);
+        syncNotMeVisibility();
         if (saved && passEl) passEl.focus();
     }
 }
@@ -319,7 +325,7 @@ async function submitPasswordReset() {
         const loginEmailEl = document.getElementById("login-email");
         const loginPassEl = document.getElementById("login-password");
         const loginErrEl = document.getElementById("login-error");
-        if (loginEmailEl) loginEmailEl.value = email;
+        if (loginEmailEl) { loginEmailEl.value = email; syncNotMeVisibility(); }
         if (loginPassEl) loginPassEl.focus();
         if (loginErrEl) loginErrEl.innerText = "Password updated. Please sign in with your new password.";
     } catch (err) {
@@ -1797,6 +1803,9 @@ hydrateStaticIcons();
 updateUserPill("", "");
 hydrateLoginForm();
 showVersion();
+
+const loginEmailInput = document.getElementById("login-email");
+if (loginEmailInput) loginEmailInput.addEventListener("input", syncNotMeVisibility);
 
 const existingSession = readStoredSession();
 if (existingSession && existingSession.role !== "Admin") {
