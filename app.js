@@ -178,6 +178,157 @@ function hydrateLoginForm() {
     }
 }
 
+// --- First-time set password / Forgot password flow ---
+function setForgotMsg(text, ok) {
+    const el = document.getElementById("forgot-msg");
+    if (!el) return;
+    el.innerText = text || "";
+    el.style.color = ok ? "#4ade80" : "";
+}
+
+function openForgotPassword() {
+    const loginBox = document.getElementById("login-box");
+    const forgotBox = document.getElementById("forgot-box");
+    const step2 = document.getElementById("forgot-step2");
+    const kicker = document.getElementById("login-kicker");
+    const loginEmail = document.getElementById("login-email");
+    const forgotEmail = document.getElementById("forgot-email");
+    const codeEl = document.getElementById("forgot-code");
+    const passEl = document.getElementById("forgot-new-pass");
+
+    if (loginBox) loginBox.classList.add("hidden");
+    if (forgotBox) forgotBox.classList.remove("hidden");
+    if (step2) step2.classList.add("hidden");
+    if (kicker) kicker.innerText = "First-Time / Reset Password";
+    if (forgotEmail && loginEmail && !forgotEmail.value.trim()) {
+        forgotEmail.value = loginEmail.value.trim();
+    }
+    if (codeEl) codeEl.value = "";
+    if (passEl) passEl.value = "";
+    setForgotMsg("");
+    if (forgotEmail) forgotEmail.focus();
+}
+
+function closeForgotPassword() {
+    const loginBox = document.getElementById("login-box");
+    const forgotBox = document.getElementById("forgot-box");
+    const kicker = document.getElementById("login-kicker");
+    const errEl = document.getElementById("login-error");
+
+    if (forgotBox) forgotBox.classList.add("hidden");
+    if (loginBox) loginBox.classList.remove("hidden");
+    if (kicker) kicker.innerText = "Contractor & Field Sign In";
+    if (errEl) errEl.innerText = "";
+    setForgotMsg("");
+    hydrateLoginForm();
+}
+
+async function requestPasswordReset() {
+    if (busy) return;
+    const emailEl = document.getElementById("forgot-email");
+    const sendBtn = document.getElementById("forgot-send-btn");
+    const step2 = document.getElementById("forgot-step2");
+    const email = String((emailEl && emailEl.value) || "").trim().toLowerCase();
+
+    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        setForgotMsg("Please enter a valid email address.");
+        return;
+    }
+
+    busy = true;
+    if (sendBtn) sendBtn.disabled = true;
+    setForgotMsg("Sending 6-digit code...", true);
+
+    try {
+        const res = await callBackend({ type: "forgotPassword", email: email });
+        if (res.status !== "SUCCESS") {
+            setForgotMsg(res.reason || "Could not send code. Please try again.");
+            return;
+        }
+        saveEmailToDevice(email);
+        if (step2) step2.classList.remove("hidden");
+        setForgotMsg(res.message || "If that email is active on our system, a 6-digit code has been sent.", true);
+        const codeEl = document.getElementById("forgot-code");
+        if (codeEl) codeEl.focus();
+    } catch (err) {
+        setForgotMsg("No signal. Check your connection and try again.");
+    } finally {
+        busy = false;
+        if (sendBtn) sendBtn.disabled = false;
+    }
+}
+
+async function submitPasswordReset() {
+    if (busy) return;
+    const emailEl = document.getElementById("forgot-email");
+    const codeEl = document.getElementById("forgot-code");
+    const passEl = document.getElementById("forgot-new-pass");
+
+    const email = String((emailEl && emailEl.value) || "").trim().toLowerCase();
+    const code = String((codeEl && codeEl.value) || "").trim();
+    const newPassword = String((passEl && passEl.value) || "");
+
+    if (!email) {
+        setForgotMsg("Please enter your email address.");
+        return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+        setForgotMsg("Please enter the 6-digit code from your email.");
+        return;
+    }
+    if (newPassword.length < 6) {
+        setForgotMsg("Please choose a password of at least 6 characters (8+ for admins).");
+        return;
+    }
+
+    busy = true;
+    setForgotMsg("Saving your new password...", true);
+
+    try {
+        const res = await callBackend({
+            type: "resetPassword",
+            email: email,
+            code: code,
+            newPassword: newPassword
+        });
+        if (res.status !== "SUCCESS") {
+            setForgotMsg(res.reason || "Could not set password. Please try again.");
+            return;
+        }
+
+        saveEmailToDevice(email);
+        setForgotMsg("Password set. Signing you in...", true);
+
+        const loginRes = await callBackend({ type: "login", email: email, password: newPassword });
+        if (passEl) passEl.value = "";
+        if (codeEl) codeEl.value = "";
+
+        if (loginRes.status === "SUCCESS") {
+            if (loginRes.role === "Admin") {
+                sessionStorage.setItem("adminToken", loginRes.token);
+                sessionStorage.setItem("adminName", loginRes.name);
+                location.href = "admin.html";
+                return;
+            }
+            closeForgotPassword();
+            applyAuthenticatedUser(loginRes, email);
+            return;
+        }
+
+        closeForgotPassword();
+        const loginEmailEl = document.getElementById("login-email");
+        const loginPassEl = document.getElementById("login-password");
+        const loginErrEl = document.getElementById("login-error");
+        if (loginEmailEl) loginEmailEl.value = email;
+        if (loginPassEl) loginPassEl.focus();
+        if (loginErrEl) loginErrEl.innerText = "Password updated. Please sign in with your new password.";
+    } catch (err) {
+        setForgotMsg("No signal. Check your connection and try again.");
+    } finally {
+        busy = false;
+    }
+}
+
 // --- Backend helper ---
 async function callBackend(payload) {
     const body = Object.assign({}, payload);
