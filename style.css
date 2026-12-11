@@ -9,6 +9,7 @@
     --text-muted: #94a3b8;
     --accent-sky: #0ea5e9;
     --accent-sky-dark: #0284c7;
+    --accent-sky-light: #38bdf8;
     --accent-emerald: #10b981;
     --accent-amber: #f59e0b;
     --accent-rose: #ef4444;
@@ -362,6 +363,29 @@ body.portal-body {
     letter-spacing: 0.07em;
     color: var(--text-muted);
     padding: 0 2px;
+}
+
+/* Login helper links ("Not me" & "Forgot password?") */
+.auth-link-btn,
+#not-me-wrap button,
+#login-box > div button[onclick*="openForgotPassword"] {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #38bdf8;
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+    opacity: 1;
+    transition: color 0.15s ease;
+}
+
+.auth-link-btn:hover,
+#not-me-wrap button:hover,
+#login-box > div button[onclick*="openForgotPassword"]:hover {
+    color: #7dd3fc;
 }
 
 /* PIN Pad */
