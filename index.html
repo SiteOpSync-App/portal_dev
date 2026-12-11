@@ -66,7 +66,7 @@
                 </label>
 
                 <div id="not-me-wrap" class="hidden" style="text-align: right; margin-top: -4px; margin-bottom: 10px;">
-                    <button type="button" onclick="clearSavedEmail()" style="background: none; border: none; padding: 0; color: inherit; opacity: 0.75; font-size: 0.82rem; text-decoration: underline; cursor: pointer;">Not me</button>
+                    <button type="button" class="auth-link-btn" onclick="clearSavedEmail()">Not me</button>
                 </div>
 
                 <label class="field">
@@ -75,7 +75,7 @@
                 </label>
 
                 <div style="text-align: right; margin-top: -4px; margin-bottom: 10px;">
-                    <button type="button" onclick="openForgotPassword()" style="background: none; border: none; padding: 0; color: inherit; opacity: 0.75; font-size: 0.82rem; text-decoration: underline; cursor: pointer;">Forgot password?</button>
+                    <button type="button" class="auth-link-btn" onclick="openForgotPassword()">Forgot password?</button>
                 </div>
 
                 <p id="login-error" class="error-msg"></p>
@@ -114,7 +114,6 @@
             <p class="note-small">Your session stays active on this device for 12 hours unless you tap <b>Log out</b>. Offline attendance scans are saved on your phone and sent automatically once you have signal.</p>
             <button type="button" class="logout-btn hidden" id="install-btn">Install app on this phone</button>
             <button type="button" class="logout-btn" onclick="openFaq()">Help &amp; FAQ</button>
-            <button type="button" class="logout-btn" onclick="location.href='admin.html'">Admin dashboard</button>
         </div>
 
         <!-- Screen 2: Menu -->
