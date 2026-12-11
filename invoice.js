@@ -36,6 +36,7 @@ function invoiceHtml(inv) {
 
     const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Invoice ${invEsc(inv.id || "draft")}</title>
 <style>
+@page { margin: 14mm; }
 body { font-family: Arial, sans-serif; margin: 40px; color: #111; }
 h1 { margin: 0 0 4px; }
 .parties { display: flex; gap: 40px; margin-top: 18px; line-height: 1.6; }
