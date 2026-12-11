@@ -66,15 +66,15 @@ const SCHEMAS = {
         { l: "Role" },                                     // 2: C Role
         { l: "Business" },                                 // 3: D Business Name
         { hidden: true },                                  // 4: E Address
-        { hidden: true },                                  // 5: F Company Reg N VAT No
-        { hidden: true },                                  // 6: G UTR (CIS)
+        { hidden: true },                                  // 5: F Company Reg No
+        { hidden: true },                                  // 6: G VAT No
         { l: "Email" },                                    // 7: H Email
         { hidden: true },                                  // 8: I Phone
         { hidden: true },                                  // 9: J Payment Details
         { hidden: true },                                  // 10: K Invoicing
         { hidden: true },                                  // 11: L Invoice History
-        { hidden: true },                                  // 12: M (reserved)
-        { hidden: true },                                  // 13: N (reserved)
+        { hidden: true },                                  // 12: M UTR (CIS)
+        { hidden: true },                                  // 13: N (reserved / reset code)
         { l: "Password", mask: true, editOnly: true }      // 14: O Password Hash
     ],
     Sites: [
@@ -97,11 +97,24 @@ async function api(op, extra) {
     });
     const r = await res.json();
     showVersion(r.version);
-    if (r.expired) { alert(r.reason); logout(); }
+    if (r.expired) { alert(r.reason); logout(true); }
     return r;
 }
 
-function logout() { sessionStorage.clear(); location.href = "index.html"; }
+async function logout(alreadyExpired) {
+    const tok = sessionStorage.getItem("adminToken");
+    sessionStorage.clear();
+    if (!alreadyExpired && tok) {
+        try {
+            await fetch(APPS_SCRIPT_URL, {
+                method: "POST",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                body: JSON.stringify({ type: "logout", token: tok })
+            });
+        } catch (err) {}
+    }
+    location.href = "index.html";
+}
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -610,21 +623,26 @@ function openUserEdit(row) {
         if (!name) { $("de").innerText = "Please enter a name."; return; }
         if (!row && !password) { $("de").innerText = "Please enter a password."; return; }
         if (!role) { $("de").innerText = "Choose at least one role."; return; }
+        const minLen = role === "Admin" ? 8 : 6;
+        if (password && password.length < minLen) {
+            $("de").innerText = `Password must be at least ${minLen} characters${role === "Admin" ? " for admins" : ""}.`;
+            return;
+        }
         const values = [
             name,                                       // 0: A Name
             $("u-status").value,                        // 1: B Status
             role,                                       // 2: C Role
             $("u-biz").value,                           // 3: D Business Name
             $("u-addr").value,                          // 4: E Address
-            $("u-reg").value,                           // 5: F Company Reg N VAT No
-            $("u-vat").value,                           // 6: G UTR (CIS)
+            $("u-reg").value,                           // 5: F Company Reg No
+            $("u-vat").value,                           // 6: G VAT No
             $("u-email").value,                         // 7: H Email
             $("u-phone").value,                         // 8: I Phone
             $("u-pay").value,                           // 9: J Payment Details
             $("u-inv").checked ? "On" : "Off",          // 10: K Invoicing
             $("u-hist").checked ? "On" : "Off",         // 11: L Invoice History
-            $("u-utr").value,                           // 12: M
-            cur ? (cur.v[13] || "") : "",               // 13: N
+            $("u-utr").value,                           // 12: M UTR (CIS)
+            cur ? (cur.v[13] || "") : "",               // 13: N (reserved / reset code)
             password ? password : (cur ? (cur.v[14] || "") : "") // 14: O Password Hash (backend hashes non-empty password)
         ];
         $("de").innerText = "Saving...";
