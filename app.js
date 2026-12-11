@@ -178,7 +178,7 @@ function hydrateLoginForm() {
     }
 }
 
-// --- First-time set password / Forgot password flow ---
+// --- Forgot password flow ---
 function setForgotMsg(text, ok) {
     const el = document.getElementById("forgot-msg");
     if (!el) return;
@@ -199,7 +199,7 @@ function openForgotPassword() {
     if (loginBox) loginBox.classList.add("hidden");
     if (forgotBox) forgotBox.classList.remove("hidden");
     if (step2) step2.classList.add("hidden");
-    if (kicker) kicker.innerText = "First-Time / Reset Password";
+    if (kicker) kicker.innerText = "Forgot Password";
     if (forgotEmail && loginEmail && !forgotEmail.value.trim()) {
         forgotEmail.value = loginEmail.value.trim();
     }
