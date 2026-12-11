@@ -752,6 +752,8 @@ async function sendLog(siteId, lat, lng, noQrOverride) {
             showStatus("You're not checked in at this site. Did you mean to check in?", "info");
             document.getElementById("nocheckin-box").classList.remove("hidden");
         } else if (result.expired) {
+            loggedIn = false;
+            updateUserPill("", "");
             showStatus("Session expired. Please sign in again.", "error");
             setTimeout(() => { showScreen("pin", "Site Login", "Sign in with your email and password"); }, 1800);
         } else {
@@ -1826,4 +1828,4 @@ updateQueueBanner();
 flushQueue();
 window.addEventListener("online", flushQueue);
 setInterval(flushQueue, 30000);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=" + APP_VERSION).catch(() => {});
