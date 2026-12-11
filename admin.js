@@ -60,16 +60,22 @@ function applyAdminFeatures() {
 const findLog = (row) => state.logs.find((x) => x.row === row) || state.attn.find((x) => x.row === row);
 
 const SCHEMAS = {
-    Users: [   // column order matches the Users sheet; "hidden" ones are only shown in the Add/Edit window
-        { l: "Name" },
-        { l: "Password", mask: true },
-        { l: "Status" },
-        { l: "Role" },
-        { l: "Business" },
-        { hidden: true }, { hidden: true }, { hidden: true }, { hidden: true },
-        { l: "Email" },
-        { hidden: true }, { hidden: true },
-        { hidden: true }, { hidden: true }
+    Users: [   // matches Users sheet columns A (0) through O (14); PIN removed, Password Hash at v[14]
+        { l: "Name" },                                     // 0: A Name
+        { l: "Status" },                                   // 1: B Status
+        { l: "Role" },                                     // 2: C Role
+        { l: "Business" },                                 // 3: D Business Name
+        { hidden: true },                                  // 4: E Address
+        { hidden: true },                                  // 5: F Company Reg N VAT No
+        { hidden: true },                                  // 6: G UTR (CIS)
+        { l: "Email" },                                    // 7: H Email
+        { hidden: true },                                  // 8: I Phone
+        { hidden: true },                                  // 9: J Payment Details
+        { hidden: true },                                  // 10: K Invoicing
+        { hidden: true },                                  // 11: L Invoice History
+        { hidden: true },                                  // 12: M (reserved)
+        { hidden: true },                                  // 13: N (reserved)
+        { l: "Password", mask: true, editOnly: true }      // 14: O Password Hash
     ],
     Sites: [
         { hidden: true }, { l: "Site name" }, { l: "Latitude" }, { l: "Longitude" },
@@ -180,8 +186,12 @@ function renderTable(tab) {
     const fields = SCHEMAS[tab].filter((f) => !f.hidden);
     const head = fields.map((f) => `<th>${esc(f.l.replace(/ \(.*/, ""))}</th>`).join("") + "<th></th>";
     const body = state[tab].map((r) => {
-        const cells = SCHEMAS[tab].map((f, i) => f.hidden ? "" : `<td>${f.mask ? (r.v[i] ? "••••" : "-") : esc(r.v[i])}</td>`).join("");
-        const mail = tab === "Users" && r.v[9] && r.v[3] !== "Admin" ? `<button class="small" onclick="openOnboard(${r.row})">Email</button>` : "";
+        const cells = SCHEMAS[tab].map((f, i) => {
+            if (f.hidden) return "";
+            if (f.editOnly) return `<td>${r.v[i] ? "••••" : "-"}</td>`;
+            return `<td>${f.mask ? (r.v[i] ? "••••" : "-") : esc(r.v[i])}</td>`;
+        }).join("");
+        const mail = tab === "Users" && r.v[7] && r.v[2] !== "Admin" ? `<button class="small" onclick="openOnboard(${r.row})">Email</button>` : "";
         return `<tr>${cells}<td class="act">${mail}<button class="small" onclick="openEdit('${tab}', ${r.row})">Edit</button>` +
                `<button class="small danger" onclick="del('${tab}', ${r.row})">Delete</button></td></tr>`;
     }).join("");
@@ -482,7 +492,7 @@ function renderAttn() {
 
 // ---------- Add a shift by hand ----------
 function openAddShift() {
-    const users = state.Users.filter((r) => r.v[2] !== "Inactive"), sites = state.Sites.filter((r) => r.v[5] !== "Inactive");
+    const users = state.Users.filter((r) => r.v[1] !== "Inactive"), sites = state.Sites.filter((r) => r.v[5] !== "Inactive");
     $("dt").innerText = "Add a shift";
     $("de").innerText = "";
     $("df").innerHTML =
@@ -510,18 +520,21 @@ const ONBOARD_SUBJECT = "Welcome to the " + (window.CO_SHORT || "Site") + " Site
 
 function onboardBody(u, withPassword) {
     const coShort = window.CO_SHORT || "Site";
-    const role = u.v[3];
+    const role = u.v[2];
     const does = role === "QA" ? "complete quality assurance inspections"
         : role === "Contractor/QA" ? "check in and out of site, complete quality assurance inspections, and view your hours"
-        : "check in and out of site and view your hours" + (u.v[12] !== "Off" ? " and create invoices" : "");
+        : "check in and out of site and view your hours" + (u.v[10] !== "Off" ? " and create invoices" : "");
     const appUrl = location.origin + location.pathname.replace(/[^/]*$/, "");
+    const passLine = withPassword
+        ? "A temporary password has been set for your account—please check with your admin and change it after signing in."
+        : "Your password will be given to you separately. Please keep it private.";
     return `Hi ${String(u.v[0] || "").split(" ")[0]},
 
 You've been set up on the ${coShort} Site Portal. You'll use it to ${does}.
 
 Open it here: ${appUrl}
 
-${withPassword ? "Your password is " + u.v[1] + ". Please keep it private." : "Your password will be given to you separately. Please keep it private."}
+${passLine}
 
 Tips:
 - Android (Chrome): tap the three dots, then "Install app". iPhone (Safari): tap Share, then "Add to Home Screen".
@@ -539,8 +552,8 @@ function openOnboard(row) {
     $("dt").innerText = "Onboarding email for " + u.v[0];
     $("de").innerText = "";
     $("df").innerHTML =
-        `<p class="note" style="margin:0 0 12px">This opens a draft addressed to ${esc(u.v[9])} for you to check and send. Nothing is sent automatically.</p>` +
-        `<label class="switch"><input type="checkbox" id="ob-pass"> Include their password <small>safer to give it separately or let them set it via Forgot password?</small></label>` +
+        `<p class="note" style="margin:0 0 12px">This opens a draft addressed to ${esc(u.v[7])} for you to check and send. Nothing is sent automatically.</p>` +
+        `<label class="switch"><input type="checkbox" id="ob-pass"> Mention temporary password setup <small>plain-text passwords are not stored; use Forgot password? or share separately</small></label>` +
         `<div class="btns" style="flex-wrap:wrap">` +
         `<button type="button" onclick="sendOnboard(${row}, 'work')">Outlook on the web (work)</button>` +
         `<button type="button" class="ghost" onclick="sendOnboard(${row}, 'personal')">Outlook.com (personal)</button>` +
@@ -552,8 +565,8 @@ function openOnboard(row) {
 
 function sendOnboard(row, how) {
     const u = state.Users.find((r) => r.row === row), body = onboardBody(u, $("ob-pass").checked);
-    const q = "to=" + encodeURIComponent(u.v[9]) + "&subject=" + encodeURIComponent(ONBOARD_SUBJECT) + "&body=" + encodeURIComponent(body);
-    if (how === "app") location.href = "mailto:" + encodeURIComponent(u.v[9]) + "?subject=" + encodeURIComponent(ONBOARD_SUBJECT) + "&body=" + encodeURIComponent(body);
+    const q = "to=" + encodeURIComponent(u.v[7]) + "&subject=" + encodeURIComponent(ONBOARD_SUBJECT) + "&body=" + encodeURIComponent(body);
+    if (how === "app") location.href = "mailto:" + encodeURIComponent(u.v[7]) + "?subject=" + encodeURIComponent(ONBOARD_SUBJECT) + "&body=" + encodeURIComponent(body);
     else window.open((how === "work" ? "https://outlook.office.com/mail/deeplink/compose?" : "https://outlook.live.com/mail/0/deeplink/compose?") + q, "_blank");
 }
 
@@ -561,8 +574,8 @@ function sendOnboard(row, how) {
 function openUserEdit(row) {
     const cur = state.Users.find((r) => r.row === row), v = cur ? cur.v : [];
     const g = (i) => esc(v[i] || "");
-    const role = v[3] || "";
-    const isInv = v[12] !== "Off", isHist = v[13] !== "Off";
+    const role = v[2] || "";
+    const isInv = v[10] !== "Off", isHist = v[11] !== "Off";
     const isAdmin = role === "Admin", isCon = role === "Contractor" || role === "Contractor/QA", isQa = role === "QA" || role === "Contractor/QA";
 
     $("dt").innerText = row ? "Edit user" : "Add user";
@@ -571,14 +584,14 @@ function openUserEdit(row) {
     $("df").innerHTML =
         `<label class="field">Name *<input id="u-name" value="${g(0)}"></label>` +
         `<label class="field">${row ? "Password (leave blank to keep current)" : "Password *"}<input id="u-password" type="password" autocomplete="new-password" placeholder="${row ? "Unchanged" : "Set password"}"></label>` +
-        `<label class="field">Status<select id="u-status"><option${v[2] !== "Inactive" ? " selected" : ""}>Active</option><option${v[2] === "Inactive" ? " selected" : ""}>Inactive</option></select></label>` +
+        `<label class="field">Status<select id="u-status"><option${v[1] !== "Inactive" ? " selected" : ""}>Active</option><option${v[1] === "Inactive" ? " selected" : ""}>Inactive</option></select></label>` +
         `<h3 class="sect">Invoice details (optional)</h3>` +
-        `<label class="field">Business name<input id="u-biz" value="${g(4)}"></label>` +
-        `<label class="field">Address<textarea id="u-addr" rows="2" maxlength="300">${g(5)}</textarea></label>` +
-        `<div class="two"><label class="field">Company reg. number<input id="u-reg" value="${g(6)}"></label><label class="field">VAT number<input id="u-vat" value="${g(7)}"></label></div>` +
-        `<div class="two"><label class="field">UTR (CIS)<input id="u-utr" value="${g(8)}"></label><label class="field">Phone<input id="u-phone" value="${g(10)}"></label></div>` +
-        `<label class="field">Email<input id="u-email" value="${g(9)}"></label>` +
-        `<label class="field">Payment details (shown on invoices)<textarea id="u-pay" rows="2" maxlength="300">${g(11)}</textarea></label>` +
+        `<label class="field">Business name<input id="u-biz" value="${g(3)}"></label>` +
+        `<label class="field">Address<textarea id="u-addr" rows="2" maxlength="300">${g(4)}</textarea></label>` +
+        `<div class="two"><label class="field">Company reg. number<input id="u-reg" value="${g(5)}"></label><label class="field">VAT number<input id="u-vat" value="${g(6)}"></label></div>` +
+        `<div class="two"><label class="field">UTR (CIS)<input id="u-utr" value="${g(12)}"></label><label class="field">Phone<input id="u-phone" value="${g(8)}"></label></div>` +
+        `<label class="field">Email<input id="u-email" value="${g(7)}"></label>` +
+        `<label class="field">Payment details (shown on invoices)<textarea id="u-pay" rows="2" maxlength="300">${g(9)}</textarea></label>` +
         `<h3 class="sect">Roles * (choose at least one)</h3>` +
         `<label class="switch"><input type="checkbox" id="r-con"${isCon ? " checked" : ""}> Contractor <small>site attendance, hours and invoices</small></label>` +
         `<label class="switch"><input type="checkbox" id="r-qa"${isQa ? " checked" : ""}> QA <small>quality assurance inspections</small></label>` +
@@ -597,9 +610,23 @@ function openUserEdit(row) {
         if (!name) { $("de").innerText = "Please enter a name."; return; }
         if (!row && !password) { $("de").innerText = "Please enter a password."; return; }
         if (!role) { $("de").innerText = "Choose at least one role."; return; }
-        const values = [name, password, $("u-status").value, role, $("u-biz").value, $("u-addr").value, $("u-reg").value, $("u-vat").value,
-                        $("u-utr").value, $("u-email").value, $("u-phone").value, $("u-pay").value,
-                        $("u-inv").checked ? "On" : "Off", $("u-hist").checked ? "On" : "Off"];
+        const values = [
+            name,                                       // 0: A Name
+            $("u-status").value,                        // 1: B Status
+            role,                                       // 2: C Role
+            $("u-biz").value,                           // 3: D Business Name
+            $("u-addr").value,                          // 4: E Address
+            $("u-reg").value,                           // 5: F Company Reg N VAT No
+            $("u-vat").value,                           // 6: G UTR (CIS)
+            $("u-email").value,                         // 7: H Email
+            $("u-phone").value,                         // 8: I Phone
+            $("u-pay").value,                           // 9: J Payment Details
+            $("u-inv").checked ? "On" : "Off",          // 10: K Invoicing
+            $("u-hist").checked ? "On" : "Off",         // 11: L Invoice History
+            $("u-utr").value,                           // 12: M
+            cur ? (cur.v[13] || "") : "",               // 13: N
+            password ? password : (cur ? (cur.v[14] || "") : "") // 14: O Password Hash (backend hashes non-empty password)
+        ];
         $("de").innerText = "Saving...";
         const r = await api("save", { tab: "Users", row: row, values: values });
         if (r.status !== "SUCCESS") { $("de").innerText = r.reason; return; }
@@ -1562,7 +1589,7 @@ function diaryMonth(n) {
 }
 
 const dcSites = () => state.Sites.slice().sort((a, b) => String(a.v[1] || a.v[0]).localeCompare(String(b.v[1] || b.v[0]))).map((r) => r.v[0]);
-const dcPeople = () => state.Users.filter((r) => r.v[3] !== "Admin").map((r) => r.v[0]).sort();
+const dcPeople = () => state.Users.filter((r) => r.v[2] !== "Admin").map((r) => r.v[0]).sort();
 
 function dcColour(e, by) {
     const list = by === "person" ? dcPeople() : dcSites(), key = by === "person" ? e.person : e.siteId;
