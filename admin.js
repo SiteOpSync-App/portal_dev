@@ -62,7 +62,7 @@ const findLog = (row) => state.logs.find((x) => x.row === row) || state.attn.fin
 const SCHEMAS = {
     Users: [   // column order matches the Users sheet; "hidden" ones are only shown in the Add/Edit window
         { l: "Name" },
-        { l: "PIN", mask: true },
+        { l: "Password", mask: true },
         { l: "Status" },
         { l: "Role" },
         { l: "Business" },
@@ -180,7 +180,7 @@ function renderTable(tab) {
     const fields = SCHEMAS[tab].filter((f) => !f.hidden);
     const head = fields.map((f) => `<th>${esc(f.l.replace(/ \(.*/, ""))}</th>`).join("") + "<th></th>";
     const body = state[tab].map((r) => {
-        const cells = SCHEMAS[tab].map((f, i) => f.hidden ? "" : `<td>${f.mask ? "••••" : esc(r.v[i])}</td>`).join("");
+        const cells = SCHEMAS[tab].map((f, i) => f.hidden ? "" : `<td>${f.mask ? (r.v[i] ? "••••" : "-") : esc(r.v[i])}</td>`).join("");
         const mail = tab === "Users" && r.v[9] && r.v[3] !== "Admin" ? `<button class="small" onclick="openOnboard(${r.row})">Email</button>` : "";
         return `<tr>${cells}<td class="act">${mail}<button class="small" onclick="openEdit('${tab}', ${r.row})">Edit</button>` +
                `<button class="small danger" onclick="del('${tab}', ${r.row})">Delete</button></td></tr>`;
@@ -508,7 +508,7 @@ function openAddShift() {
 // ---------- Onboarding email ----------
 const ONBOARD_SUBJECT = "Welcome to the " + (window.CO_SHORT || "Site") + " Site Portal";
 
-function onboardBody(u, withPin) {
+function onboardBody(u, withPassword) {
     const coShort = window.CO_SHORT || "Site";
     const role = u.v[3];
     const does = role === "QA" ? "complete quality assurance inspections"
@@ -521,12 +521,12 @@ You've been set up on the ${coShort} Site Portal. You'll use it to ${does}.
 
 Open it here: ${appUrl}
 
-${withPin ? "Your PIN is " + u.v[1] + ". Please keep it private." : "Your PIN will be given to you separately. Please keep it private."}
+${withPassword ? "Your password is " + u.v[1] + ". Please keep it private." : "Your password will be given to you separately. Please keep it private."}
 
 Tips:
 - Android (Chrome): tap the three dots, then "Install app". iPhone (Safari): tap Share, then "Add to Home Screen".
-- Log in once with signal. After that your PIN also works with no signal for checking in and out.
-- There is a Help & FAQ button on the login page.
+- Sign in with your email and password (and use Forgot password? if you ever need a reset code).
+- There is a Help & FAQ button on the sign-in page.
 
 If you have any problems, just reply to this email.
 
@@ -540,7 +540,7 @@ function openOnboard(row) {
     $("de").innerText = "";
     $("df").innerHTML =
         `<p class="note" style="margin:0 0 12px">This opens a draft addressed to ${esc(u.v[9])} for you to check and send. Nothing is sent automatically.</p>` +
-        `<label class="switch"><input type="checkbox" id="ob-pin"> Include their PIN <small>safer to give it separately, for example by text</small></label>` +
+        `<label class="switch"><input type="checkbox" id="ob-pass"> Include their password <small>safer to give it separately or let them set it via Forgot password?</small></label>` +
         `<div class="btns" style="flex-wrap:wrap">` +
         `<button type="button" onclick="sendOnboard(${row}, 'work')">Outlook on the web (work)</button>` +
         `<button type="button" class="ghost" onclick="sendOnboard(${row}, 'personal')">Outlook.com (personal)</button>` +
@@ -551,21 +551,10 @@ function openOnboard(row) {
 }
 
 function sendOnboard(row, how) {
-    const u = state.Users.find((r) => r.row === row), body = onboardBody(u, $("ob-pin").checked);
+    const u = state.Users.find((r) => r.row === row), body = onboardBody(u, $("ob-pass").checked);
     const q = "to=" + encodeURIComponent(u.v[9]) + "&subject=" + encodeURIComponent(ONBOARD_SUBJECT) + "&body=" + encodeURIComponent(body);
     if (how === "app") location.href = "mailto:" + encodeURIComponent(u.v[9]) + "?subject=" + encodeURIComponent(ONBOARD_SUBJECT) + "&body=" + encodeURIComponent(body);
     else window.open((how === "work" ? "https://outlook.office.com/mail/deeplink/compose?" : "https://outlook.live.com/mail/0/deeplink/compose?") + q, "_blank");
-}
-
-// ---------- Generate an unused PIN ----------
-function genPin() {
-    const len = $("r-admin").checked ? 6 : 4;
-    const used = new Set(state.Users.map((r) => String(r.v[1] || "").padStart(4, "0")));
-    let p;
-    do {
-        p = String(Math.floor(crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 * 10 ** len)).padStart(len, "0");
-    } while (used.has(p));
-    $("u-pin").value = p;
 }
 
 // ---------- Add / edit user ----------
@@ -581,7 +570,7 @@ function openUserEdit(row) {
     dlg.classList.add("wide");
     $("df").innerHTML =
         `<label class="field">Name *<input id="u-name" value="${g(0)}"></label>` +
-        `<label class="field">PIN * (4 digits; admins 6-8)<span class="inline"><input id="u-pin" value="${g(1)}"><button type="button" class="ghost small" onclick="genPin()">Generate</button></span></label>` +
+        `<label class="field">${row ? "Password (leave blank to keep current)" : "Password *"}<input id="u-password" type="password" autocomplete="new-password" placeholder="${row ? "Unchanged" : "Set password"}"></label>` +
         `<label class="field">Status<select id="u-status"><option${v[2] !== "Inactive" ? " selected" : ""}>Active</option><option${v[2] === "Inactive" ? " selected" : ""}>Inactive</option></select></label>` +
         `<h3 class="sect">Invoice details (optional)</h3>` +
         `<label class="field">Business name<input id="u-biz" value="${g(4)}"></label>` +
@@ -603,12 +592,12 @@ function openUserEdit(row) {
     con.onchange = qa.onchange = () => { if (con.checked || qa.checked) adm.checked = false; };
 
     $("ds").onclick = async () => {
-        const name = $("u-name").value.trim(), pin = $("u-pin").value.trim();
+        const name = $("u-name").value.trim(), password = $("u-password").value;
         const role = adm.checked ? "Admin" : (con.checked && qa.checked) ? "Contractor/QA" : con.checked ? "Contractor" : qa.checked ? "QA" : "";
         if (!name) { $("de").innerText = "Please enter a name."; return; }
-        if (!pin) { $("de").innerText = "Please enter a PIN."; return; }
+        if (!row && !password) { $("de").innerText = "Please enter a password."; return; }
         if (!role) { $("de").innerText = "Choose at least one role."; return; }
-        const values = [name, pin, $("u-status").value, role, $("u-biz").value, $("u-addr").value, $("u-reg").value, $("u-vat").value,
+        const values = [name, password, $("u-status").value, role, $("u-biz").value, $("u-addr").value, $("u-reg").value, $("u-vat").value,
                         $("u-utr").value, $("u-email").value, $("u-phone").value, $("u-pay").value,
                         $("u-inv").checked ? "On" : "Off", $("u-hist").checked ? "On" : "Off"];
         $("de").innerText = "Saving...";
